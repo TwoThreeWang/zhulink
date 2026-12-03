@@ -1,0 +1,41 @@
+{{/* 列表里的一条帖子。左侧投票按钮里的数字是点赞数；发布 48 小时内还没人赞的显示"新"。
+     data-ts 供 app.js 标出"上次来过之后的新帖" */}}
+{{ define "post_row" }}
+<li class="row{{ if .IsTop }} pinned{{ end }}" data-ts="{{ .CreatedAt.Unix }}">
+  <button class="vote-btn" type="button" data-vote="post" data-id="{{ .ID }}" aria-pressed="false" aria-label="投一颗竹笋，现在 {{ .UpvoteCount }} 颗"><svg class="icon" aria-hidden="true"><use href="#i-chevron-up"/></svg><span class="n num">{{ .UpvoteCount }}</span>{{ if and .IsNew (eq .UpvoteCount 0) }}<small style="color:var(--amber);opacity:1">新</small>{{ end }}</button>
+  <div>
+    <h2 class="row-title">{{ if .IsTop }}<span class="tag tag-pin">置顶</span>{{ end }}<a href="/p/{{ .Pid }}" data-title>{{ .Title }}</a><span class="tag tag-new" hidden>新</span></h2>
+    <div class="meta">
+      {{ with .SafeURL }}<a class="src" href="{{ . }}" target="_blank" rel="nofollow noopener" data-no-prerender>{{ host . }}<svg class="icon" aria-hidden="true"><use href="#i-external-link"/></svg></a>{{ end }}
+      <a href="/u/{{ .User.ID }}">{{ .User.Username }}</a>
+      <time datetime="{{ .CreatedAt.Format "2006-01-02T15:04:05Z07:00" }}">{{ timeAgo .CreatedAt }}</time>
+      <span class="num">{{ .Views }} 阅读</span>
+      <a href="/p/{{ .Pid }}#comments">{{ if .CommentCount }}{{ .CommentCount }} 条讨论{{ else }}讨论{{ end }}</a>
+      <a class="node" href="/t/{{ .Node.Name }}">{{ .Node.Name }}</a>
+    </div>
+  </div>
+</li>
+{{ end }}
+
+{{/* 帖子列表 + 信息流广告：第 6、18 条之后各一个。用法：{{ template "post_rows" dict "Posts" .Posts "Ads" true }} */}}
+{{ define "post_rows" }}
+<ol class="rows">
+  {{ $ads := .Ads }}{{ $n := len .Posts }}
+  {{ range $i, $p := .Posts }}
+  {{ template "post_row" $p }}
+  {{ if and $ads (or (eq $i 5) (eq $i 17)) (lt (add $i 1) $n) }}<li class="ad-li">{{ template "ad_unit" dict "H" 280 }}</li>{{ end }}
+  {{ end }}
+</ol>
+{{ end }}
+
+{{/* 分页：首页、末页、当前页前后各一页。用法：{{ template "pager" dict "Path" .PagePath "Query" "" "Current" .CurrentPage "Total" .TotalPages }} */}}
+{{ define "pager" }}
+{{ if gt .Total 1 }}
+{{ $path := .Path }}{{ $q := .Query }}{{ $cur := .Current }}
+<nav class="pages" aria-label="分页">
+  {{ if gt $cur 1 }}<a href="{{ pageLink $path $q (sub $cur 1) }}" rel="prev"><svg class="icon" aria-hidden="true"><use href="#i-chevron-left"/></svg>上一页</a>{{ end }}
+  {{ range pageItems $cur .Total }}{{ if eq . 0 }}<span class="gap">…</span>{{ else if eq . $cur }}<span aria-current="page">{{ . }}</span>{{ else }}<a href="{{ pageLink $path $q . }}">{{ . }}</a>{{ end }}{{ end }}
+  {{ if lt $cur .Total }}<a href="{{ pageLink $path $q (add $cur 1) }}" rel="next">下一页<svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg></a>{{ end }}
+</nav>
+{{ end }}
+{{ end }}

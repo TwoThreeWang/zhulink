@@ -1,18 +1,14 @@
 {{ template "base.html" . }}
+{{ define "page_css" }}{{ css "static" }}{{ end }}
 
 {{ define "content" }}
-<section class="py-24 md:py-32 text-center max-w-2xl mx-auto">
-    <div class="mb-6">
-        <svg class="icon w-16 h-16 text-stone-300 mx-auto" aria-hidden="true"><use href="#i-alert-circle"/></svg>
-    </div>
-    <h1 class="font-sans font-bold text-2xl md:text-3xl text-ink mb-4">
-        出错了
-    </h1>
-    <p class="text-base text-stone-500 mb-8 px-4">
-        {{ .Error }}
-    </p>
-    <a href="/" class="inline-block bg-moss text-white px-6 py-2.5 rounded-md font-medium hover:opacity-90 transition">
-        返回首页
-    </a>
-</section>
+<div class="wrap"><main class="notfound">
+  <span class="code">{{ or .StatusCode 500 }}</span>
+  <h1>{{ if eq .StatusCode 404 }}这个页面不存在，或者已经被删除了{{ else if eq .StatusCode 403 }}没有权限这样做{{ else }}出错了{{ end }}</h1>
+  <p>{{ .Error }}</p>
+  {{ if eq .StatusCode 404 }}
+  <form class="search-big" role="search" action="/search"><label class="sr" for="q3">搜索帖子</label><input id="q3" name="q" type="search" placeholder="搜搜看你要找的内容"><button class="btn btn-primary" type="submit">搜索</button></form>
+  {{ end }}
+  <p><a class="more" href="/">← 回到首页</a>　<a class="more" href="/top">看看上周热门</a></p>
+</main></div>
 {{ end }}

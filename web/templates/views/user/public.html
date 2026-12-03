@@ -1,353 +1,65 @@
 {{ template "base.html" . }}
-
-{{ define "scripts" }}
+{{ define "html_attrs" }}{{ template "ads_on" }}{{ end }}
+{{ define "head" }}
 {{ template "page_meta" . }}
 <script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "ProfilePage",
-  "url": "{{ .FullURL }}",
-  "dateCreated": "{{ .JoinedAt }}",
-  "mainEntity": {
-    "@type": "Person",
-    "@id": "{{ .ProfileURL }}#person",
-    "name": "{{ .User.Username }}",
-    "identifier": "{{ .User.ID }}",
-    "url": "{{ .ProfileURL }}"{{ if .User.Bio }},
-    "description": "{{ .User.Bio }}"{{ end }}
-  }
-}
+{"@context":"https://schema.org","@type":"ProfilePage","url":"{{ .FullURL }}","dateCreated":"{{ .JoinedAt }}",
+ "mainEntity":{"@type":"Person","@id":"{{ .ProfileURL }}#person","name":"{{ .User.Username }}","identifier":"{{ .User.ID }}","url":"{{ .ProfileURL }}"{{ if .User.Bio }},"description":"{{ .User.Bio }}"{{ end }},
+  "interactionStatistic":[{"@type":"InteractionCounter","interactionType":"https://schema.org/WriteAction","userInteractionCount":{{ .PostCount }}}]}}
 </script>
 {{ end }}
 
 {{ define "content" }}
-<!-- 用户个人主页 - 去框化、紧凑风格 -->
-
-<div class="max-w-3xl mx-auto py-6 md:py-10">
-    <!-- 身份区域 Identity Section -->
-    <header class="mb-6 md:mb-10">
-        <div class="flex flex-col md:flex-row items-center md:items-start gap-5 md:gap-6 text-center md:text-left">
-            <!-- 头像 - 浮起效果 -->
-            <div
-                class="text-4xl ring-4 ring-white shadow-lg shadow-stone-200/50 rounded-full w-20 h-20 flex items-center justify-center bg-white flex-shrink-0 text-stone-200 select-none">
-                {{ if .User.Avatar }}
-                {{ .User.Avatar }}
-                {{ else }}
-                <svg class="icon w-10 h-10" aria-hidden="true"><use href="#i-user"/></svg>
-                {{ end }}
-            </div>
-
-            <!-- 用户信息 -->
-            <div class="flex-grow min-w-0 pt-1.5">
-                <h1 class="text-2xl font-bold text-ink mb-2">{{ .User.Username }}</h1>
-
-                {{ if .User.Bio }}
-                <p class="text-stone-500 mb-4 leading-relaxed max-w-lg mx-auto md:mx-0 text-sm">{{ .User.Bio }}</p>
-                {{ else }}
-                <p class="text-stone-400 italic mb-4 text-sm">这个人很懒，什么都没写...</p>
-                {{ end }}
-
-                <!-- 账号状态标识 -->
-                <div class="mb-4">
-                    {{ if eq .User.Status 0 }}
-                    <!-- 正常状态 -->
-                    <span
-                        class="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 text-emerald-700 rounded-full text-xs font-medium border border-emerald-100">
-                        <svg class="icon w-3.5 h-3.5" aria-hidden="true"><use href="#i-check-circle"/></svg>
-                        <span>账号正常</span>
-                    </span>
-                    {{ else if eq .User.Status 1 }}
-                    <!-- 禁言状态 -->
-                    <span
-                        class="inline-flex items-center gap-1.5 px-3 py-1 bg-amber-50 text-amber-700 rounded-full text-xs font-medium border border-amber-200">
-                        <svg class="icon w-3.5 h-3.5" aria-hidden="true"><use href="#i-volume-x"/></svg>
-                        <span>禁言中</span>
-                        {{ if .User.PunishExpires }}
-                        <span class="text-amber-600">· 至 {{ .User.PunishExpires.Format "2006-01-02" }}</span>
-                        {{ end }}
-                    </span>
-                    {{ else if eq .User.Status 2 }}
-                    <!-- 封禁状态 -->
-                    <span
-                        class="inline-flex items-center gap-1.5 px-3 py-1 bg-red-50 text-red-700 rounded-full text-xs font-medium border border-red-200">
-                        <svg class="icon w-3.5 h-3.5" aria-hidden="true"><use href="#i-ban"/></svg>
-                        <span>账号封禁</span>
-                        {{ if .User.PunishExpires }}
-                        <span class="text-red-600">· 至 {{ .User.PunishExpires.Format "2006-01-02" }}</span>
-                        {{ end }}
-                    </span>
-                    {{ end }}
-                </div>
-
-                <!-- 杂志页码风格数据展示 -->
-                <div class="flex items-center justify-center md:justify-start gap-6 md:gap-10">
-                    <div>
-                        <span class="text-xs text-stone-400 uppercase tracking-widest font-sans block mb-0.5">等级</span>
-                        <div class="text-xl font-bold text-ink flex items-center justify-center md:justify-start gap-1">
-                            <span>{{ .LevelIcon }}</span>
-                            <span>{{ .LevelName }}</span>
-                        </div>
-                    </div>
-                    <div>
-                        <span class="text-xs text-stone-400 uppercase tracking-widest font-sans block mb-0.5">竹笋</span>
-                        <div class="text-xl font-bold text-moss">{{ .User.Points }}</div>
-                    </div>
-                    <div>
-                        <span class="text-xs text-stone-400 uppercase tracking-widest font-sans block mb-0.5">林龄</span>
-                        <div class="text-xl font-bold text-ink">{{ .DaysSince }} <span
-                                class="text-xs font-normal text-stone-400">天</span></div>
-                    </div>
-                </div>
-
-                <!-- Admin Actions for User -->
-                {{ if and .CurrentUser (eq .CurrentUser.Role "admin") }}
-                <div class="mt-6 flex flex-wrap items-center gap-3">
-                    <span class="text-xs font-bold text-stone-400 uppercase tracking-widest mr-1">管理用户</span>
-
-                    <button onclick="punishUser({{.User.ID}}, 1)"
-                        class="px-4 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-medium text-amber-700 hover:bg-amber-50 transition-all shadow-sm">
-                        禁言
-                    </button>
-
-                    <button onclick="punishUser({{.User.ID}}, 2)"
-                        class="px-4 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-medium text-red-600 hover:bg-red-50 transition-all shadow-sm">
-                        封禁
-                    </button>
-
-                    <button onclick="punishUser({{.User.ID}}, 0)"
-                        class="px-4 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-medium text-stone-600 hover:bg-stone-50 transition-all shadow-sm">
-                        解封
-                    </button>
-                </div>
-
-                <script>
-                    function punishUser(uid, status) {
-                        let label = status === 1 ? '禁言' : (status === 2 ? '封禁' : '解封/正常');
-                        let days = 0;
-                        if (status !== 0) {
-                            days = prompt('请输入' + label + '天数 (0 为永久):', '7');
-                            if (days === null) return;
-                        }
-
-                        if (confirm('确定要执行' + label + '操作吗？')) {
-                            const formData = new FormData();
-                            formData.append('status', status);
-                            formData.append('days', days);
-                            fetch('/admin/user/' + uid + '/punish', {
-                                method: 'POST',
-                                body: formData,
-                                headers: { 'HX-Request': 'true' }
-                            }).then(r => { if (r.ok) location.reload(); });
-                        }
-                    }
-                </script>
-                {{ end }}
-            </div>
-        </div>
-    </header>
-
-    <!-- Sticky Tab 导航 -->
-    <nav
-        class="bg-paper/95 backdrop-blur-md border-b border-stone-100 -mx-4 px-4 md:-mx-0 md:px-0 mb-6 overflow-x-auto no-scrollbar">
-        <div class="flex gap-6 min-w-max">
-            <a href="/u/{{ .User.ID }}?tab=posts"
-                class="py-2.5 text-sm font-medium transition-colors border-b-2 {{ if eq .ActiveTab " posts" }}text-ink
-                border-moss{{ else }}text-stone-400 border-transparent hover:text-ink hover:border-stone-200{{ end }}">
-                <span class="inline-flex items-center gap-2">
-                    <svg class="icon w-4 h-4" aria-hidden="true"><use href="#i-feather"/></svg>
-                    发布
-                </span>
-            </a>
-            <a href="/u/{{ .User.ID }}?tab=comments"
-                class="py-2.5 text-sm font-medium transition-colors border-b-2 {{ if eq .ActiveTab " comments"
-                }}text-ink border-moss{{ else }}text-stone-400 border-transparent hover:text-ink
-                hover:border-stone-200{{ end }}">
-                <span class="inline-flex items-center gap-2">
-                    <svg class="icon w-4 h-4" aria-hidden="true"><use href="#i-message-circle"/></svg>
-                    评论
-                </span>
-            </a>
-            {{ if .IsOwner }}
-            <a href="/u/{{ .User.ID }}?tab=bookmarks"
-                class="py-2.5 text-sm font-medium transition-colors border-b-2 {{ if eq .ActiveTab " bookmarks"
-                }}text-ink border-moss{{ else }}text-stone-400 border-transparent hover:text-ink
-                hover:border-stone-200{{ end }}">
-                <span class="inline-flex items-center gap-2">
-                    <svg class="icon w-4 h-4" aria-hidden="true"><use href="#i-bookmark"/></svg>
-                    收藏
-                </span>
-            </a>
-            {{ end }}
-        </div>
-    </nav>
-
-    <!-- 内容区域 -->
-    <div class="min-h-[200px]">
-        {{ if eq .ActiveTab "posts" }}
-        <!-- 发布列表 -->
-        {{ if not .Posts }}
-        <!-- 禅意空状态 -->
-        <div class="py-12 text-center">
-            <div class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-stone-50 mb-3">
-                <svg class="icon w-6 h-6 text-stone-300" aria-hidden="true"><use href="#i-leaf"/></svg>
-            </div>
-            <p class="text-stone-400 text-sm font-medium">竹影扫阶尘不动</p>
-        </div>
-        {{ else }}
-        <ul class="divide-y divide-stone-100">
-            {{ range .Posts }}
-            <li class="py-3 group">
-                <div class="flex items-start gap-4">
-                    <!-- Content -->
-                    <div class="flex-grow min-w-0">
-                        <!-- Title -->
-                        <div class="mb-1.5">
-                            {{ if .SafeURL }}
-                            <a href="/p/{{ .Pid }}" data-ext-url="{{ .SafeURL }}" onclick="window.open(this.dataset.extUrl, '_blank', 'noopener'); return true;"
-                                class="font-sans font-medium text-base text-ink hover:text-moss transition-colors inline-flex items-center gap-1.5 leading-snug visited-link">
-                                {{ .Title }}
-                                <svg
-                                    class="icon w-3.5 h-3.5 text-stone-300 group-hover:text-moss/70 transition-colors" aria-hidden="true"><use href="#i-external-link"/></svg>
-                            </a>
-                            {{ else }}
-                            <a href="/p/{{ .Pid }}"
-                                class="font-sans font-medium text-base text-ink hover:text-moss transition-colors leading-snug visited-link">
-                                {{ .Title }}
-                            </a>
-                            {{ end }}
-                        </div>
-
-                        <!-- Meta Row -->
-                        <div class="flex items-center gap-3 text-xs text-stone-400">
-                            <span class="flex items-center gap-1">
-                                <svg class="icon w-3 h-3" aria-hidden="true"><use href="#i-clock"/></svg>
-                                {{ timeAgo .CreatedAt }}
-                            </span>
-                            <span class="flex items-center gap-1">
-                                <svg class="icon w-3 h-3" aria-hidden="true"><use href="#i-eye"/></svg>
-                                {{ .Views }}
-                            </span>
-                            <a href="/p/{{ .Pid }}" class="flex items-center gap-1 hover:text-moss transition-colors">
-                                <svg class="icon w-3 h-3" aria-hidden="true"><use href="#i-message-square"/></svg>
-                                {{ .CommentCount }}
-                            </a>
-                            <a href="/t/{{ .Node.Name }}"
-                                class="px-1.5 py-0.5 rounded bg-stone-100 text-stone-500 hover:bg-moss/10 hover:text-moss transition-colors">
-                                {{ .Node.Name }}
-                            </a>
-                        </div>
-                    </div>
-                </div>
-            </li>
-            {{ end }}
-        </ul>
-        {{ end }}
-
-        {{ else if eq .ActiveTab "comments" }}
-        <!-- 评论列表 -->
-        {{ if not .Comments }}
-        <!-- 禅意空状态 -->
-        <div class="py-12 text-center">
-            <div class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-stone-50 mb-3">
-                <svg class="icon w-6 h-6 text-stone-300" aria-hidden="true"><use href="#i-message-circle"/></svg>
-            </div>
-            <p class="text-stone-400 text-sm font-medium">独坐幽篁里，弹琴复长啸</p>
-        </div>
-        {{ else }}
-        <ul class="space-y-4">
-            {{ range .Comments }}
-            <li class="relative pl-4 border-l-2 border-stone-100 hover:border-moss/30 transition-colors py-0.5 group">
-                <div class="mb-1.5">
-                    <span class="text-xs text-stone-400">评论</span>
-                    <a href="/p/{{ .Post.Pid }}#{{ .Cid }}"
-                        class="text-sm font-medium text-ink hover:text-moss transition-colors ml-1 visited-link">
-                        {{ .Post.Title }}
-                    </a>
-                </div>
-                <div
-                    class="text-sm text-stone-600 leading-relaxed mb-1.5 prose prose-sm max-w-none prose-p:my-0 text-justify">
-                    {{ .Content }}
-                </div>
-                <div class="flex items-center gap-3 text-xs text-stone-400">
-                    <span>{{ timeAgo .CreatedAt }}</span>
-                    <span>·</span>
-                    <span class="flex items-center gap-1">
-                        <svg class="icon w-3 h-3" aria-hidden="true"><use href="#i-thumbs-up"/></svg>
-                        {{ .Score }}
-                    </span>
-                </div>
-            </li>
-            {{ end }}
-        </ul>
-        {{ end }}
-
-        {{ else if eq .ActiveTab "bookmarks" }}
-        <!-- 收藏列表 -->
-        {{ if not .BookmarkedPosts }}
-        <!-- 禅意空状态 -->
-        <div class="py-12 text-center">
-            <div class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-stone-50 mb-3">
-                <svg class="icon w-6 h-6 text-stone-300" aria-hidden="true"><use href="#i-bookmark"/></svg>
-            </div>
-            <p class="text-stone-400 text-sm font-medium">空山无人，水流花开</p>
-        </div>
-        {{ else }}
-        <ul class="divide-y divide-stone-100">
-            {{ range .BookmarkedPosts }}
-            <li class="py-3 group">
-                <div class="flex items-start gap-4">
-                    <!-- Content -->
-                    <div class="flex-grow min-w-0">
-                        <!-- Title -->
-                        <div class="mb-1.5">
-                            {{ if .SafeURL }}
-                            <a href="/p/{{ .Pid }}" data-ext-url="{{ .SafeURL }}" onclick="window.open(this.dataset.extUrl, '_blank', 'noopener'); return true;"
-                                class="font-sans font-medium text-base text-ink hover:text-moss transition-colors inline-flex items-center gap-1.5 leading-snug visited-link">
-                                {{ .Title }}
-                                <svg
-                                    class="icon w-3.5 h-3.5 text-stone-300 group-hover:text-moss/70 transition-colors" aria-hidden="true"><use href="#i-external-link"/></svg>
-                            </a>
-                            {{ else }}
-                            <a href="/p/{{ .Pid }}"
-                                class="font-sans font-medium text-base text-ink hover:text-moss transition-colors leading-snug visited-link">
-                                {{ .Title }}
-                            </a>
-                            {{ end }}
-                        </div>
-
-                        <!-- Meta Row -->
-                        <div class="flex items-center gap-3 text-xs text-stone-400">
-                            <a href="/u/{{ .User.ID }}"
-                                class="hover:text-moss transition-colors flex items-center gap-1">
-                                <svg class="icon w-3 h-3" aria-hidden="true"><use href="#i-user"/></svg>
-                                {{ .User.Username }}
-                            </a>
-                            <span class="text-stone-200">|</span>
-                            <span class="flex items-center gap-1">
-                                <svg class="icon w-3 h-3" aria-hidden="true"><use href="#i-clock"/></svg>
-                                {{ timeAgo .CreatedAt }}
-                            </span>
-                            <span class="flex items-center gap-1">
-                                <svg class="icon w-3 h-3" aria-hidden="true"><use href="#i-eye"/></svg>
-                                {{ .Views }}
-                            </span>
-                            <a href="/p/{{ .Pid }}" class="flex items-center gap-1 hover:text-moss transition-colors">
-                                <svg class="icon w-3 h-3" aria-hidden="true"><use href="#i-message-square"/></svg>
-                                {{ .CommentCount }}
-                            </a>
-                            <a href="/t/{{ .Node.Name }}"
-                                class="px-1.5 py-0.5 rounded bg-stone-100 text-stone-500 hover:bg-moss/10 hover:text-moss transition-colors">
-                                {{ .Node.Name }}
-                            </a>
-                        </div>
-                    </div>
-                </div>
-            </li>
-            {{ end }}
-        </ul>
-        {{ end }}
-        {{ end }}
+{{ $lv := level .User.Points }}
+<div class="wrap layout">
+<main>
+  <header class="profile">
+    <span class="big-avatar" aria-hidden="true">{{ or .User.Avatar "🌱" }}</span>
+    <div>
+      <h1>{{ .User.Username }} <span class="level">{{ .LevelIcon }} {{ .LevelName }}</span>
+        {{ if eq .User.Status 1 }}<span class="status mute" style="font-size:12px;padding:0 8px;border-radius:999px;background:var(--amber-wash);color:var(--amber)">禁言中{{ with .User.PunishExpires }} · 至 {{ .Format "2006-01-02" }}{{ end }}</span>
+        {{ else if eq .User.Status 2 }}<span style="font-size:12px;padding:0 8px;border-radius:999px;background:var(--amber-wash);color:var(--red)">账号封禁{{ with .User.PunishExpires }} · 至 {{ .Format "2006-01-02" }}{{ end }}</span>{{ end }}
+      </h1>
+      <p>{{ or .User.Bio "这个人很懒，什么都没写…" }}</p>
+      <div class="stats"><span><b>{{ .User.Points }}</b>竹笋</span><span><b>{{ .PostCount }}</b>帖子</span><span><b>{{ .CommentCount }}</b>评论</span><span>入林 {{ .DaysSince }} 天</span></div>
     </div>
-</div>
+  </header>
 
+  {{ if and .CurrentUser (eq .CurrentUser.Role "admin") (ne .CurrentUser.ID .User.ID) }}
+  <form class="admin-tools" data-punish="{{ .User.ID }}" style="margin-top:16px">
+    <span>管理用户</span>
+    <label class="sr" for="punish-status">处理方式</label>
+    <select id="punish-status" name="status"><option value="1">禁言</option><option value="2">封禁</option><option value="0">解除处罚</option></select>
+    <label for="punish-days" class="note">天数</label>
+    <input id="punish-days" name="days" type="number" min="0" value="7" style="width:5em;padding:6px 8px;border:1px solid var(--rule);border-radius:8px;background:var(--surface);color:var(--ink)">
+    <span class="note">0 为永久</span>
+    <button class="btn btn-danger" type="submit">执行</button>
+  </form>
+  {{ end }}
+
+  <div class="page-title" style="margin-top:16px">
+    <h2 style="margin:0;font-size:18px">{{ if eq .ActiveTab "comments" }}评论{{ else }}发布的帖子{{ end }}</h2>
+    <nav class="tabs" aria-label="切换"><a href="/u/{{ .User.ID }}"{{ if ne .ActiveTab "comments" }} aria-current="page"{{ end }}>帖子</a><a href="/u/{{ .User.ID }}?tab=comments"{{ if eq .ActiveTab "comments" }} aria-current="page"{{ end }}>评论</a>{{ if .IsOwner }}<a href="/dashboard/bookmarks">收藏</a>{{ end }}</nav>
+  </div>
+
+  {{ if eq .ActiveTab "comments" }}
+    {{ if .Comments }}
+    <ul class="my-comments">
+      {{ range .Comments }}
+      <li><a href="/p/{{ .Post.Pid }}#comment-{{ .ID }}">{{ .Post.Title }}</a><p>{{ .Content }}</p><div class="meta"><time datetime="{{ .CreatedAt.Format "2006-01-02T15:04:05Z07:00" }}">{{ timeAgo .CreatedAt }}</time><span class="num">{{ .Score }} 笋</span></div></li>
+      {{ end }}
+    </ul>
+    {{ else }}
+    <div class="empty"><p class="poem">独坐幽篁里，弹琴复长啸</p><p>还没有评论。</p></div>
+    {{ end }}
+  {{ else }}
+    {{ if .Posts }}
+    {{ template "post_rows" dict "Posts" .Posts "Ads" false }}
+    {{ else }}
+    <div class="empty"><svg class="icon" aria-hidden="true"><use href="#i-leaf"/></svg><p class="poem">竹影扫阶尘不动</p><p>还没有发布帖子。</p></div>
+    {{ end }}
+  {{ end }}
+</main>
+{{ template "rail" dict "Ads" true }}
+</div>
 {{ end }}

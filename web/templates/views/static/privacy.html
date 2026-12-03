@@ -1,0 +1,27 @@
+{{ template "base.html" . }}
+{{ define "page_css" }}{{ css "static" }}{{ end }}
+{{ define "head" }}{{ template "page_meta" . }}{{ end }}
+
+{{ define "content" }}
+<div class="wrap layout">
+<main>
+  <article class="doc prose">
+    <h1>隐私政策</h1>
+    <p class="updated">最后更新 <time datetime="2026-12-03">2026 年 12 月 3 日</time></p>
+    <h2>我们收集的信息</h2>
+    <ul>
+      <li><strong>账号信息</strong>：邮箱、用户名、头像（emoji）和你填写的简介。用 Google 登录时，还会保存 Google 账号的 ID 和邮箱。</li>
+      <li><strong>你发布的内容</strong>：帖子、评论、投票、收藏和举报。</li>
+      <li><strong>访问信息</strong>：IP 地址和浏览器信息，用于防止刷票、限制请求频率和排查故障。</li>
+    </ul>
+    <h2>Cookie 与第三方服务</h2>
+    <p>登录状态保存在一个加密的 Cookie 里。本站使用 Google AdSense 展示广告、使用 Google Analytics 统计访问量，这些服务会使用 Cookie 向你展示广告或统计访问。你可以在 <a href="https://adssettings.google.com" target="_blank" rel="noopener">Google 广告设置</a>中关闭个性化广告，了解 Google 如何使用这些数据：<a href="https://policies.google.com/technologies/ads" target="_blank" rel="noopener">policies.google.com/technologies/ads</a>。</p>
+    <h2>邮件</h2>
+    <p>我们只发送账号相关的邮件（激活、找回密码、修改邮箱）和你开启的每日回复汇总。汇总邮件可以随时退订。</p>
+    <h2>保存与删除</h2>
+    <p>你可以随时删除自己的帖子和评论。需要注销账号或导出数据，请在<a href="/t/站务">「站务」节点</a>发帖告诉我们。</p>
+  </article>
+</main>
+{{ template "rail" dict "Ads" false }}
+</div>
+{{ end }}

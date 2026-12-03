@@ -22,6 +22,7 @@ func RegisterRoutes(r *gin.Engine) {
 	adminHandler := handlers.NewAdminHandler()
 	seoHandler := handlers.NewSEOHandler()
 	imageHandler := handlers.NewImageHandler()
+	pageHandler := handlers.NewPageHandler()
 
 	// 404 Handler
 	r.NoRoute(func(c *gin.Context) {
@@ -48,6 +49,12 @@ func RegisterRoutes(r *gin.Engine) {
 	r.GET("/search", middleware.RateLimit(30, time.Minute), storyHandler.Search) // 搜索页面（新搜索词会调 Ollama，按 IP 限流）
 	r.GET("/p/:pid", storyHandler.Detail)                                        // 文章详情页
 	r.GET("/t/:name", storyHandler.ListByNode)                                   // 节点下的文章列表
+	r.GET("/top", storyHandler.Weekly)                                           // 周榜：跳到上一个完整的周
+	r.GET("/top/:week", storyHandler.Weekly)                                     // 周榜 /top/2026-w47
+	r.GET("/archive", storyHandler.Archive)                                      // 归档：跳到最近的月份
+	r.GET("/archive/:month", storyHandler.Archive)                               // 按月归档 /archive/2026-11
+	r.GET("/about", pageHandler.About)                                           // 关于与社区规则
+	r.GET("/privacy", pageHandler.Privacy)                                       // 隐私政策
 	r.GET("/nodes", nodeHandler.ListNodes)                                       // 所有节点列表
 	r.GET("/u/:id", userHandler.Profile)                                         // 用户主页
 	r.GET("/img/:id", imageHandler.Proxy)                                        // Imgur 图片反代（公开，带防盗链）
@@ -92,7 +99,8 @@ func RegisterRoutes(r *gin.Engine) {
 		authorized.DELETE("/notifications/:id", notificationHandler.Delete)     // 删除单条通知
 		authorized.POST("/notifications/read-all", notificationHandler.ReadAll) // 全部通知标记为已读
 
-		authorized.POST("/api/upload", imageHandler.Upload) // 图片上传（handler 内按用户限流）
+		authorized.POST("/api/upload", imageHandler.Upload)     // 图片上传（handler 内按用户限流）
+		authorized.GET("/api/link-info", storyHandler.LinkInfo) // 发帖时检查链接是否重复、读取网页标题（handler 内按用户限流）
 	}
 
 	// 仪表盘路由 (Dashboard Routes)
@@ -102,6 +110,7 @@ func RegisterRoutes(r *gin.Engine) {
 		dashboard.GET("", userHandler.Dashboard)                            // 仪表盘概览
 		dashboard.GET("/notifications", notificationHandler.List)           // 我的通知列表
 		dashboard.GET("/points", userHandler.PointLogs)                     // 积分记录
+		dashboard.GET("/bookmarks", userHandler.Bookmarks)                  // 我的收藏
 		dashboard.GET("/settings", userHandler.ShowSettings)                // 用户设置页面
 		dashboard.POST("/settings", userHandler.UpdateSettings)             // 提交用户设置更新
 		dashboard.POST("/settings/confirm-email", userHandler.ConfirmEmail) // 输入验证码确认新邮箱

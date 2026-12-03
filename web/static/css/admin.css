@@ -1,0 +1,17 @@
+/* ---------- 管理 ---------- */
+.reports { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.report { display: grid; gap: 8px; padding: 14px 16px; border: 1px solid var(--rule); border-radius: 10px; background: var(--surface); }
+.report .who { font-size: 13px; color: var(--ink-3); }
+.report .what { font-weight: 600; text-decoration: none; }
+.report .reason { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--amber-wash); font-size: 14px; }
+.report .ops { display: flex; flex-wrap: wrap; gap: 8px; }
+.report .ops .btn { padding: 7px 12px; font-size: 13px; }
+.report.done { opacity: .55; }
+.status { display: inline-block; padding: 0 8px; border-radius: 999px; font-size: 12px; }
+.status.ok { background: var(--moss-wash); color: var(--moss-ink); }
+.status.mute { background: var(--amber-wash); color: var(--amber); }
+.status.ban { background: color-mix(in srgb, var(--red) 14%, var(--surface)); color: var(--red); }
+.toolbar-row { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+.toolbar-row .input { flex: 1; min-width: 12rem; }
+.toolbar-row select { padding: 10px 12px; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); color: var(--ink); }
+

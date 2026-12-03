@@ -1,0 +1,42 @@
+{{ template "base.html" . }}
+{{ define "html_attrs" }}{{ if .Week.Posts }}{{ template "ads_on" }}{{ end }}{{ end }}
+{{ define "head" }}
+{{ template "page_meta" . }}
+{{ if .Week.Posts }}
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"ItemList","name":"{{ .Week.Label }}热门","itemListOrder":"https://schema.org/ItemListOrderDescending",
+ "itemListElement":[{{ range $i, $p := .Week.Posts }}{{ if $i }},{{ end }}{"@type":"ListItem","position":{{ add $i 1 }},"url":"{{ $.SiteURL }}/p/{{ $p.Pid }}","name":"{{ $p.Title }}"}{{ end }}]}
+</script>
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[
+ {"@type":"ListItem","position":1,"name":"ZhuLink 竹林","item":"{{ .SiteURL }}/"},
+ {"@type":"ListItem","position":2,"name":"周榜","item":"{{ .SiteURL }}/top"},
+ {"@type":"ListItem","position":3,"name":"{{ .Week.Label }}"}]}
+</script>
+{{ end }}
+{{ end }}
+
+{{ define "content" }}
+<div class="wrap layout">
+<main>
+  <nav class="crumbs" aria-label="位置"><a href="/">竹林</a><span>›</span><a href="/top">周榜</a><span>›</span><span>{{ .Week.Label }}</span></nav>
+  <div class="page-title"><h1>{{ .Week.Label }}热门</h1><p><time datetime="{{ .Week.Start.Format "2006-01-02" }}">{{ .Week.Start.Format "1 月 2 日" }}</time> – <time datetime="{{ .Week.End.Format "2006-01-02" }}">{{ .Week.End.Format "1 月 2 日" }}</time></p></div>
+  <nav class="week-nav" aria-label="切换周"><a href="/top/{{ .PrevWeek }}" rel="prev">← {{ .PrevLabel }}</a>{{ if .NextWeek }}<a href="/top/{{ .NextWeek }}" rel="next">{{ .NextLabel }} →</a>{{ end }}</nav>
+  {{ if .Week.Posts }}
+  <ol class="toplist">
+    {{ range $i, $p := .Week.Posts }}
+    <li><div>
+      <h2 class="row-title"><a href="/p/{{ $p.Pid }}" data-title>{{ $p.Title }}</a></h2>
+      <div class="meta"><a class="node" href="/t/{{ $p.Node.Name }}">{{ $p.Node.Name }}</a><a href="/u/{{ $p.User.ID }}">{{ $p.User.Username }}</a><span class="num">{{ $p.UpvoteCount }} 笋</span><span class="num">{{ $p.Views }} 阅读</span><a href="/p/{{ $p.Pid }}#comments">{{ $p.CommentCount }} 条讨论</a></div>
+    </div></li>
+    {{ if eq $i 2 }}<li class="ad-li" style="display:block;padding:0;border:0">{{ template "ad_unit" dict "H" 250 }}</li>{{ end }}
+    {{ end }}
+  </ol>
+  {{ else }}
+  <div class="empty"><p class="poem">空山新雨后</p><p>这一周没有帖子。</p></div>
+  {{ end }}
+  <p class="note" style="margin-top:16px">按这一周发布的帖子得到的竹笋、收藏和讨论排序，每周一零点生成。想看更早的内容，可以去<a href="/archive">按月归档</a>。</p>
+</main>
+{{ template "rail" dict "Ads" .Week.Posts }}
+</div>
+{{ end }}

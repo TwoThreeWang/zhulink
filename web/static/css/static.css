@@ -1,0 +1,20 @@
+/* ---------- 静态页、404、归档 ---------- */
+.doc { max-width: var(--measure); }
+.doc h1 { font-size: clamp(1.6rem, 1.3rem + 1.2vw, 2.1rem); margin: 0 0 8px; }
+.doc .updated { color: var(--ink-3); font-size: 14px; margin: 0 0 24px; }
+.faq { display: grid; gap: 8px; margin: 0 0 1em; }
+.faq details { border: 1px solid var(--rule); border-radius: 10px; padding: 12px 16px; background: var(--surface); }
+.faq summary { cursor: pointer; font-weight: 600; }
+.faq details p { margin: 8px 0 0; }
+/* 竹笋规则、等级表：沿用正文表格的样式（base.css 的 .prose table），只是占满整栏、数字靠右 */
+.doc .points-table { display: table; width: 100%; }
+.points-table td:last-child { text-align: right; white-space: nowrap; }
+.notfound { display: grid; gap: 16px; padding-block: 56px; max-width: 34rem; }
+.notfound .code { font: 700 72px/1 var(--mono); color: var(--moss); }
+.notfound h1 { margin: 0; font-size: 24px; }
+.notfound p { margin: 0; color: var(--ink-2); }
+.months { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 7.5rem), 1fr)); gap: 8px; margin: 16px 0 24px; }
+.months a { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 10px; text-decoration: none; background: var(--surface); }
+.months a[aria-current="page"] { border-color: var(--moss); background: var(--moss-wash); }
+.months small { color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+

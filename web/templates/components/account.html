@@ -1,0 +1,17 @@
+{{/* 个人后台导航：电脑端竖排在左侧，手机端横排可滑动。用法：{{ template "acc_nav" dict "Active" "settings" "User" .CurrentUser "Unread" .UnreadCount }} */}}
+{{ define "acc_nav" }}
+{{ $a := .Active }}
+<nav class="acc-nav" aria-label="个人后台">
+  <a href="/dashboard"{{ if eq $a "overview" }} aria-current="page"{{ end }}>概览</a>
+  <a href="/dashboard/bookmarks"{{ if eq $a "bookmarks" }} aria-current="page"{{ end }}>收藏</a>
+  <a href="/dashboard/notifications"{{ if eq $a "notifications" }} aria-current="page"{{ end }}>消息{{ if .Unread }}<span class="badge" data-unread-count>{{ .Unread }}</span>{{ end }}</a>
+  <a href="/dashboard/points"{{ if eq $a "points" }} aria-current="page"{{ end }}>竹笋明细</a>
+  <a href="/dashboard/settings"{{ if eq $a "settings" }} aria-current="page"{{ end }}>设置</a>
+  {{ with .User }}<a href="/u/{{ .ID }}">我的公开主页</a>{{ end }}
+  {{ if and .User (eq .User.Role "admin") }}
+  <span class="group">管理</span>
+  <a href="/admin/reports"{{ if eq $a "reports" }} aria-current="page"{{ end }}>举报管理</a>
+  <a href="/admin/users"{{ if eq $a "users" }} aria-current="page"{{ end }}>用户管理</a>
+  {{ end }}
+</nav>
+{{ end }}

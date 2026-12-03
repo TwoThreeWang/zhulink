@@ -1,0 +1,24 @@
+{{ template "base.html" . }}
+{{ define "html_attrs" }}{{ template "ads_on" }}{{ end }}
+{{ define "head" }}
+{{ template "page_meta" . }}
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[
+ {"@type":"ListItem","position":1,"name":"ZhuLink 竹林","item":"{{ .SiteURL }}/"},
+ {"@type":"ListItem","position":2,"name":"归档","item":"{{ .SiteURL }}/archive"},
+ {"@type":"ListItem","position":3,"name":"{{ .MonthLabel }}"}]}
+</script>
+{{ end }}
+
+{{ define "content" }}
+<div class="wrap layout">
+<main>
+  <nav class="crumbs" aria-label="位置"><a href="/">竹林</a><span>›</span><a href="/archive">归档</a><span>›</span><span>{{ .MonthLabel }}</span></nav>
+  <div class="page-title"><h1>{{ .MonthLabel }}</h1><p class="num">{{ .Total }} 篇帖子</p></div>
+  <nav class="months" aria-label="选择月份">{{ $cur := .Month }}{{ range .Months }}<a href="/archive/{{ .Month }}"{{ if eq .Month $cur }} aria-current="page"{{ end }}><span>{{ .Month }}</span><small>{{ .Count }} 篇</small></a>{{ end }}</nav>
+  {{ template "post_rows" dict "Posts" .Posts "Ads" true }}
+  {{ template "pager" dict "Path" .PagePath "Query" "" "Current" .CurrentPage "Total" .TotalPages }}
+</main>
+{{ template "rail" dict "Ads" true }}
+</div>
+{{ end }}

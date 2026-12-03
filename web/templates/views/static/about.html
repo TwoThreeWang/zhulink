@@ -1,0 +1,52 @@
+{{ template "base.html" . }}
+{{ define "page_css" }}{{ css "static" }}{{ end }}
+{{ define "head" }}
+{{ template "page_meta" . }}
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"AboutPage","name":"关于竹林","url":"{{ .SiteURL }}/about","about":{"@id":"{{ .SiteURL }}/#organization"}}</script>
+{{ end }}
+
+{{ define "content" }}
+<div class="wrap layout">
+<main>
+  <article class="doc prose">
+    <h1>关于竹林</h1>
+    <p>竹林是一个由用户分享、推荐资讯的中文社区。这里没有推荐算法：每篇帖子排在哪里，只取决于大家投出的竹笋、收藏和讨论，以及它发布了多久。我们推崇"白纸墨字"的阅读体验。</p>
+    <h2 id="rank">热门怎么排</h2>
+    <p>热度 = 互动值 ÷ 时间衰减。互动值里，收藏的分量最重，其次是评论和竹笋，浏览量只占很小一部分；被踩会扣分。新帖有机会靠前，但几天后会自然让位给更新的内容。分数每 10 分钟整体重算一次，有新互动时立即更新。</p>
+    <h2 id="points">竹笋怎么算</h2>
+    <table class="points-table"><tbody>
+      <tr><td>每日签到</td><td>+1，30% 概率额外 +1～3</td></tr>
+      <tr><td>发布帖子（每天前 3 篇）</td><td>+1</td></tr>
+      <tr><td>发布评论（每天前 3 条）</td><td>+1</td></tr>
+      <tr><td>帖子获赞 / 评论获赞</td><td>+1</td></tr>
+      <tr><td>帖子被收藏</td><td>+3</td></tr>
+      <tr><td>帖子被取消收藏</td><td>−3</td></tr>
+      <tr><td>帖子被踩 / 评论被踩</td><td>−3</td></tr>
+      <tr><td>踩别人</td><td>−1</td></tr>
+      <tr><td>删除自己的帖子</td><td>−10</td></tr>
+      <tr><td>删除自己的评论</td><td>−3</td></tr>
+    </tbody></table>
+    <h3>等级</h3>
+    <table class="points-table"><tbody>
+      <tr><td>🌱 萌芽</td><td>0 – 10 竹笋</td></tr><tr><td>🌾 破土</td><td>11 – 50 竹笋</td></tr><tr><td>🌿 新竹</td><td>51 – 200 竹笋</td></tr><tr><td>🎍 翠竹</td><td>201 – 999 竹笋</td></tr><tr><td>🎋 成林</td><td>1000 竹笋以上</td></tr>
+    </tbody></table>
+    <h2 id="rules">发帖规则</h2>
+    <ul>
+      <li>发帖需要 10 竹笋。新用户可以先签到、评论攒竹笋。</li>
+      <li>竹笋少于 50 时，每 10 分钟可以发一条帖子或评论；50 以上每分钟一条。</li>
+      <li>点踩需要 10 竹笋，每小时最多 20 次；每 10 分钟最多举报 5 次。</li>
+      <li>广告、引流、灰产、色情内容会被自动拦截并禁言 1 天。如果被误判，在「站务」节点说明，管理员复核后会恢复。</li>
+    </ul>
+    <h2 id="faq">常见问题</h2>
+    <div class="faq">
+      <details><summary>为什么我的帖子在搜索引擎里搜不到？</summary><p>内容很短、主要是转载或时效性很强的帖子，站内照常显示，但不会提交给搜索引擎，避免拉低整站质量。</p></details>
+      <details><summary>怎么修改邮箱？</summary><p>在「设置」里填写新邮箱和当前密码，系统会给新邮箱发验证码，输入后完成修改。</p></details>
+      <details><summary>每天晚上收到的汇总邮件怎么退订？</summary><p>点邮件底部的「退订」链接，或者在「设置 → 通知设置」里关掉。</p></details>
+    </div>
+    <h2 id="contact">联系与举报</h2>
+    <p>对社区有建议或疑问，在<a href="/t/站务">「站务」节点</a>发帖。看到违规内容，点帖子或评论旁边的「举报」，管理员会收到通知。</p>
+  </article>
+</main>
+{{ template "rail" dict "Ads" false }}
+</div>
+{{ end }}

@@ -1,203 +1,43 @@
 {{ template "base.html" . }}
+{{ define "page_css" }}{{ css "account" }}{{ end }}
 
 {{ define "content" }}
-<!-- Dashboard 概览页 - 紧凑、去框化设计 -->
-
-<div class="max-w-5xl mx-auto py-8">
-    <div class="flex flex-col md:flex-row gap-8 md:gap-12">
-        <!-- 侧边栏 - 极简风格 -->
-        <aside class="md:w-48 flex-shrink-0">
-            {{ template "dashboard_sidebar.html" dict "Active" "overview" "UnreadCount" .UnreadCount "CurrentUser"
-            .CurrentUser }}
-        </aside>
-
-        <!-- 主内容区 -->
-        <div class="flex-grow min-w-0">
-            <!-- 欢迎区 - 紧凑 -->
-            <header class="flex items-center gap-4 mb-8">
-                <div
-                    class="text-4xl ring-4 ring-white shadow-lg shadow-stone-200/50 rounded-full w-16 h-16 flex items-center justify-center bg-white flex-shrink-0 text-stone-200 select-none">
-                    {{ if .User.Avatar }}
-                    {{ .User.Avatar }}
-                    {{ else }}
-                    <svg class="icon w-8 h-8" aria-hidden="true"><use href="#i-user"/></svg>
-                    {{ end }}
-                </div>
-                <div>
-                    <h1 class="text-xl font-bold text-ink mb-1">Hi，{{ .User.Username }}</h1>
-                    {{ if .User.Bio }}
-                    <p class="text-xs text-stone-400">{{ .User.Bio }}</p>
-                    {{ else }}
-                    <p class="text-xs text-stone-400">这个人很懒，什么都没写...</p>
-                    {{ end }}
-                </div>
-
-                <!-- 每日签到 - 放置在右上角 -->
-                <div class="ml-auto">
-                    <button id="checkin-btn" onclick="doCheckIn()"
-                        class="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-moss to-emerald-600 text-white text-sm rounded-lg font-medium shadow-sm hover:shadow-md transition-all hover:scale-105 active:scale-95">
-                        <svg class="icon w-4 h-4" aria-hidden="true"><use href="#i-sun"/></svg>
-                        <span>每日签到</span>
-                    </button>
-                    <div id="checkin-result" class="text-xs text-center mt-1 hidden"></div>
-                </div>
-            </header>
-
-            <!-- 账号状态标识 -->
-            <div class="mb-6">
-                {{ if eq .User.Status 0 }}
-                <!-- 正常状态 -->
-                <span
-                    class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 text-emerald-700 rounded-lg text-sm font-medium border border-emerald-100">
-                    <svg class="icon w-4 h-4" aria-hidden="true"><use href="#i-check-circle"/></svg>
-                    <span>账号正常</span>
-                </span>
-                {{ else if eq .User.Status 1 }}
-                <!-- 禁言状态 -->
-                <div class="p-4 bg-amber-50 border border-amber-200 rounded-lg">
-                    <div class="flex items-start gap-3">
-                        <svg class="icon w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" aria-hidden="true"><use href="#i-volume-x"/></svg>
-                        <div class="flex-grow">
-                            <h3 class="text-sm font-bold text-amber-900 mb-1">您的账号已被禁言</h3>
-                            <p class="text-xs text-amber-700">
-                                {{ if .User.PunishExpires }}
-                                禁言将于 <span class="font-semibold">{{ .User.PunishExpires.Format "2006-01-02 15:04"
-                                    }}</span> 解除
-                                {{ else }}
-                                永久禁言
-                                {{ end }}
-                            </p>
-                        </div>
-                    </div>
-                </div>
-                {{ else if eq .User.Status 2 }}
-                <!-- 封禁状态 -->
-                <div class="p-4 bg-red-50 border border-red-200 rounded-lg">
-                    <div class="flex items-start gap-3">
-                        <svg class="icon w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" aria-hidden="true"><use href="#i-ban"/></svg>
-                        <div class="flex-grow">
-                            <h3 class="text-sm font-bold text-red-900 mb-1">您的账号已被封禁</h3>
-                            <p class="text-xs text-red-700">
-                                {{ if .User.PunishExpires }}
-                                封禁将于 <span class="font-semibold">{{ .User.PunishExpires.Format "2006-01-02 15:04"
-                                    }}</span> 解除
-                                {{ else }}
-                                永久封禁
-                                {{ end }}
-                            </p>
-                        </div>
-                    </div>
-                </div>
-                {{ end }}
-            </div>
-
-            <!-- 杂志风格数据统计 - 紧凑版 -->
-            <section class="flex flex-wrap gap-8 md:gap-16 mb-10 pb-6 border-b border-stone-100">
-                <div>
-                    <span class="text-xs text-stone-400 uppercase tracking-widest font-sans block mb-1">竹笋</span>
-                    <div class="text-2xl font-bold text-moss" id="user-points">{{ .User.Points }}</div>
-                </div>
-                <div>
-                    <span class="text-xs text-stone-400 uppercase tracking-widest font-sans block mb-1">等级</span>
-                    <div class="text-2xl font-bold text-ink flex items-center gap-1">
-                        <span>{{ .LevelIcon }}</span>
-                        <span>{{ .LevelName }}</span>
-                    </div>
-                </div>
-                <div>
-                    <span class="text-xs text-stone-400 uppercase tracking-widest font-sans block mb-1">发布</span>
-                    <div class="text-2xl font-bold text-ink">{{ .PostCount }}</div>
-                </div>
-                <div>
-                    <span class="text-xs text-stone-400 uppercase tracking-widest font-sans block mb-1">评论</span>
-                    <div class="text-2xl font-bold text-ink">{{ .CommentCount }}</div>
-                </div>
-            </section>
-
-            <script>
-                async function doCheckIn() {
-                    const btn = document.getElementById('checkin-btn');
-                    const result = document.getElementById('checkin-result');
-
-                    btn.disabled = true;
-                    btn.innerHTML = '<svg class="icon w-4 h-4 animate-spin" aria-hidden="true"><use href="#i-loader-2"/></svg><span>签到中...</span>';
-
-                    try {
-                        const response = await fetch('/dashboard/checkin', {
-                            method: 'POST',
-                            headers: {
-                                'Content-Type': 'application/json',
-                            }
-                        });
-                        const data = await response.json();
-
-                        result.classList.remove('hidden');
-                        if (data.success) {
-                            result.className = 'text-xs text-center mt-1 text-moss font-medium';
-                            result.textContent = data.message;
-                            btn.innerHTML = '<svg class="icon w-4 h-4" aria-hidden="true"><use href="#i-check"/></svg><span>已签到</span>';
-                            btn.className = 'flex items-center gap-2 px-4 py-2 bg-stone-100 text-stone-400 rounded-lg font-medium text-sm cursor-not-allowed';
-                            // 更新积分显示
-                            const pointsEl = document.getElementById('user-points');
-                            if (pointsEl) {
-                                pointsEl.textContent = parseInt(pointsEl.textContent) + data.totalPoints;
-                            }
-                        } else {
-                            result.className = 'text-xs text-center mt-1 text-amber-600';
-                            result.textContent = data.message;
-                            btn.innerHTML = '<svg class="icon w-4 h-4" aria-hidden="true"><use href="#i-check"/></svg><span>已签到</span>';
-                            btn.className = 'flex items-center gap-2 px-4 py-2 bg-stone-100 text-stone-400 rounded-lg font-medium text-sm cursor-not-allowed';
-                        }
-                    } catch (error) {
-                        result.classList.remove('hidden');
-                        result.className = 'text-xs text-center mt-1 text-red-500';
-                        result.textContent = '签到失败';
-                        btn.disabled = false;
-                        btn.innerHTML = '<svg class="icon w-4 h-4" aria-hidden="true"><use href="#i-sun"/></svg><span>每日签到</span>';
-                    }
-                }
-            </script>
-
-            <!-- 快捷操作 - 极简风格 -->
-            <section>
-                <h2 class="text-xs text-stone-400 uppercase tracking-widest font-sans mb-3">快捷操作</h2>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <a href="/submit"
-                        class="flex items-center gap-3 px-4 py-2.5 rounded-lg border border-stone-100 hover:border-moss/30 hover:bg-moss/5 transition-colors group">
-                        <div
-                            class="bg-moss/10 text-green-800 p-1.5 rounded-md group-hover:bg-moss group-hover:text-white transition-colors">
-                            <svg class="icon w-4 h-4" aria-hidden="true"><use href="#i-plus"/></svg>
-                        </div>
-                        <span class="text-sm font-medium text-ink">发布新内容</span>
-                    </a>
-                    <a href="/u/{{ .User.ID }}"
-                        class="flex items-center gap-3 px-4 py-2.5 rounded-lg border border-stone-100 hover:border-moss/30 hover:bg-moss/5 transition-colors group">
-                        <div
-                            class="bg-stone-100 text-stone-500 p-1.5 rounded-md group-hover:bg-moss group-hover:text-white transition-colors">
-                            <svg class="icon w-4 h-4" aria-hidden="true"><use href="#i-user"/></svg>
-                        </div>
-                        <span class="text-sm font-medium text-ink">查看我的主页</span>
-                    </a>
-                    <a href="/dashboard/points"
-                        class="flex items-center gap-3 px-4 py-2.5 rounded-lg border border-stone-100 hover:border-moss/30 hover:bg-moss/5 transition-colors group">
-                        <div
-                            class="bg-stone-100 text-stone-500 p-1.5 rounded-md group-hover:bg-moss group-hover:text-white transition-colors">
-                            <svg class="icon w-4 h-4" aria-hidden="true"><use href="#i-trending-up"/></svg>
-                        </div>
-                        <span class="text-sm font-medium text-ink">积分明细</span>
-                    </a>
-                    <a href="/dashboard/settings"
-                        class="flex items-center gap-3 px-4 py-2.5 rounded-lg border border-stone-100 hover:border-moss/30 hover:bg-moss/5 transition-colors group">
-                        <div
-                            class="bg-stone-100 text-stone-500 p-1.5 rounded-md group-hover:bg-moss group-hover:text-white transition-colors">
-                            <svg class="icon w-4 h-4" aria-hidden="true"><use href="#i-settings"/></svg>
-                        </div>
-                        <span class="text-sm font-medium text-ink">修改设置</span>
-                    </a>
-                </div>
-            </section>
-        </div>
-    </div>
+{{ $lv := level .User.Points }}
+<div class="wrap account-layout">
+{{ template "acc_nav" dict "Active" "overview" "User" .CurrentUser "Unread" .UnreadCount }}
+<main class="account">
+  <div class="profile" style="border:0;padding:0;margin-bottom:20px">
+    <span class="big-avatar" aria-hidden="true">{{ or .User.Avatar "🌱" }}</span>
+    <div><h1>你好，{{ .User.Username }}</h1><p>{{ or .User.Bio "这个人很懒，什么都没写…" }} <a class="more" href="/dashboard/settings">编辑资料</a></p></div>
+  </div>
+  {{ if eq .User.Status 1 }}<p class="admin-note" style="margin-bottom:16px">你的账号已被禁言，{{ with .User.PunishExpires }}将于 {{ .Format "2006-01-02 15:04" }} 解除{{ else }}永久禁言{{ end }}。禁言期间不能发帖、评论、点踩和上传图片。</p>
+  {{ else if eq .User.Status 2 }}<p class="msg-err" style="margin-bottom:16px">你的账号已被封禁，{{ with .User.PunishExpires }}将于 {{ .Format "2006-01-02 15:04" }} 解除{{ else }}永久封禁{{ end }}。</p>{{ end }}
+  <div class="cards">
+    <section class="card">
+      <h2>每日签到</h2>
+      <p>每天签到 +1 竹笋，30% 的概率额外再得 1～3。</p>
+      {{ if .CheckedIn }}<button class="btn" type="button" disabled>今天已签到</button>{{ else }}<button class="btn btn-primary" type="button" data-checkin>签到</button>{{ end }}
+      <p class="msg-ok" data-checkin-msg hidden></p>
+    </section>
+    <section class="card">
+      <h2>竹笋 · {{ .LevelIcon }} {{ .LevelName }}</h2>
+      <span class="big" data-points>{{ .User.Points }}</span>
+      {{ if $lv.Next }}
+      <div class="progress" role="progressbar" aria-valuemin="{{ $lv.Floor }}" aria-valuemax="{{ $lv.Ceil }}" aria-valuenow="{{ .User.Points }}" aria-label="距离{{ $lv.Next }}还差 {{ $lv.Need }} 竹笋"><i style="width:{{ $lv.Percent }}%"></i></div>
+      <div class="levels"><span><b>{{ $lv.Name }}</b> {{ $lv.Floor }}</span><span>还差 {{ $lv.Need }} 到{{ $lv.Next }}</span></div>
+      {{ else }}<p>已经是最高等级。</p>{{ end }}
+      <p><a class="more" href="/dashboard/points">查看明细 →</a></p>
+    </section>
+    <section class="card">
+      <h2>我的数据</h2>
+      <div class="stats" style="margin:0"><span><b>{{ .PostCount }}</b>帖子</span><span><b>{{ .CommentCount }}</b>评论</span><span><b>{{ .BookmarkCount }}</b>收藏</span></div>
+      <p>入林 {{ .DaysSince }} 天</p>
+      <p><a class="more" href="/u/{{ .User.ID }}">查看我的公开主页 →</a></p>
+    </section>
+  </div>
+  <div class="section-head"><h2>最近收藏</h2>{{ if .RecentBookmarks }}<a class="more" href="/dashboard/bookmarks">全部收藏 →</a>{{ end }}</div>
+  {{ if .RecentBookmarks }}{{ template "post_rows" dict "Posts" .RecentBookmarks "Ads" false }}
+  {{ else }}<div class="empty"><p>还没有收藏。看到值得反复读的帖子，点"收藏"就会出现在这里。</p></div>{{ end }}
+</main>
 </div>
-
 {{ end }}

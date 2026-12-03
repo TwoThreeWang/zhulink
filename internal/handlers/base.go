@@ -28,14 +28,42 @@ func Render(c *gin.Context, code int, name string, obj gin.H) {
 
 	// Inject basic helpers if needed (or do it via template funcs)
 	obj["CurrentPath"] = c.Request.URL.Path
+	obj["StatusCode"] = code
+	if _, ok := obj["Title"]; !ok {
+		obj["Title"] = defaultTitle(name, code)
+	}
 	if _, ok := obj["NoIndex"]; !ok {
-		obj["NoIndex"] = shouldNoIndexRequest(c)
+		obj["NoIndex"] = code >= 400 || shouldNoIndexRequest(c)
 	}
 
 	// Inject Site URL from environment variable
 	obj["SiteURL"] = utils.SiteURL()
 
 	c.HTML(code, name, obj)
+}
+
+// defaultTitle 没有单独指定标题的页面（登录注册、错误页等）用的标题，显示在浏览器标签上
+func defaultTitle(name string, code int) string {
+	switch name {
+	case "auth/login.html":
+		return "登录"
+	case "auth/register.html":
+		return "注册"
+	case "auth/activate.html":
+		return "激活账号"
+	case "auth/forgot_password.html":
+		return "找回密码"
+	case "auth/reset_password.html":
+		return "重置密码"
+	case "user/unsubscribe.html":
+		return "退订每日回复汇总"
+	case "error.html":
+		if code == http.StatusNotFound {
+			return "页面不存在"
+		}
+		return "出错了"
+	}
+	return ""
 }
 
 func shouldNoIndexRequest(c *gin.Context) bool {

@@ -114,7 +114,6 @@ func (h *UserHandler) Profile(c *gin.Context) {
 
 	var posts []models.Post
 	var comments []models.Comment
-	var bookmarkedPosts []models.Post
 
 	if tab == "posts" {
 		// 查询用户发布的文章
@@ -134,26 +133,13 @@ func (h *UserHandler) Profile(c *gin.Context) {
 			Limit(50).
 			Find(&comments)
 	} else if tab == "bookmarks" {
-		// 收藏列表仅本人可见
-		if !isOwner {
-			// 非本人访问收藏页面，重定向到发布页面
-			c.Redirect(http.StatusFound, fmt.Sprintf("/u/%d?tab=posts", userID))
-			return
+		// 收藏已移到个人后台；旧链接本人跳过去，别人跳回帖子列表
+		if isOwner {
+			c.Redirect(http.StatusFound, "/dashboard/bookmarks")
+		} else {
+			c.Redirect(http.StatusFound, fmt.Sprintf("/u/%d", userID))
 		}
-		// 查询用户收藏的文章
-		var bookmarks []models.Bookmark
-		db.DB.Preload("Post", models.OmitHeavy).
-			Preload("Post.Node").
-			Preload("Post.User").
-			Where("user_id = ?", user.ID).
-			Order("created_at DESC").
-			Limit(50).
-			Find(&bookmarks)
-		// 提取 Post 列表
-		for _, b := range bookmarks {
-			bookmarkedPosts = append(bookmarkedPosts, b.Post)
-		}
-		fillPostCounts(bookmarkedPosts)
+		return
 	}
 
 	profileURL := fmt.Sprintf("%s/u/%d", utils.SiteURL(), user.ID)
@@ -166,22 +152,29 @@ func (h *UserHandler) Profile(c *gin.Context) {
 		description = user.Username + "：" + bio + " —— ZhuLink 竹林用户主页"
 	}
 
+	// 帖子数、评论数显示在主页上；一篇帖子都没有的主页内容太少，不让搜索引擎收录
+	var postCount, commentCount int64
+	db.DB.Model(&models.Post{}).Where("user_id = ?", user.ID).Count(&postCount)
+	db.DB.Model(&models.Comment{}).Where("user_id = ?", user.ID).Count(&commentCount)
+
 	Render(c, http.StatusOK, "user/public.html", gin.H{
-		"Title":           user.Username + " 的主页",
-		"Description":     description,
-		"FullURL":         fullURL,
-		"ProfileURL":      profileURL,
-		"OGType":          "profile",
-		"JoinedAt":        user.CreatedAt.Format(time.RFC3339),
-		"User":            user,
-		"LevelName":       levelName,
-		"LevelIcon":       levelIcon,
-		"DaysSince":       daysSince,
-		"Posts":           posts,
-		"Comments":        comments,
-		"BookmarkedPosts": bookmarkedPosts,
-		"ActiveTab":       tab,
-		"IsOwner":         isOwner,
+		"Title":        user.Username + " 的主页",
+		"PostCount":    postCount,
+		"CommentCount": commentCount,
+		"NoIndex":      postCount == 0 || tab != "posts",
+		"Description":  description,
+		"FullURL":      fullURL,
+		"ProfileURL":   profileURL,
+		"OGType":       "profile",
+		"JoinedAt":     user.CreatedAt.Format(time.RFC3339),
+		"User":         user,
+		"LevelName":    levelName,
+		"LevelIcon":    levelIcon,
+		"DaysSince":    daysSince,
+		"Posts":        posts,
+		"Comments":     comments,
+		"ActiveTab":    tab,
+		"IsOwner":      isOwner,
 	})
 }
 
@@ -204,21 +197,31 @@ func (h *UserHandler) Dashboard(c *gin.Context) {
 	levelName, levelIcon := utils.GetUserLevel(user.Points)
 	daysSince := utils.GetDaysSinceJoined(user.CreatedAt)
 
-	Render(c, http.StatusOK, "dashboard/overview.html", gin.H{
-		"Title":        "个人后台",
-		"User":         user,
-		"LevelName":    levelName,
-		"LevelIcon":    levelIcon,
-		"DaysSince":    daysSince,
-		"PostCount":    postCount,
-		"CommentCount": commentCount,
-	})
-}
+	// 最近收藏的 5 篇
+	var bookmarks []models.Bookmark
+	db.DB.Preload("Post", models.OmitHeavy).Preload("Post.Node").Preload("Post.User").
+		Where("user_id = ?", user.ID).Order("created_at DESC").Limit(5).Find(&bookmarks)
+	recent := make([]models.Post, 0, len(bookmarks))
+	for _, b := range bookmarks {
+		if b.Post.ID != 0 {
+			recent = append(recent, b.Post)
+		}
+	}
+	fillPostCounts(recent)
+	var bookmarkCount int64
+	db.DB.Model(&models.Bookmark{}).Where("user_id = ?", user.ID).Count(&bookmarkCount)
 
-// Notifications - 消息中心
-func (h *UserHandler) Notifications(c *gin.Context) {
-	Render(c, http.StatusOK, "dashboard/notifications.html", gin.H{
-		"Title": "消息中心",
+	Render(c, http.StatusOK, "dashboard/overview.html", gin.H{
+		"Title":           "个人后台",
+		"User":            user,
+		"LevelName":       levelName,
+		"LevelIcon":       levelIcon,
+		"DaysSince":       daysSince,
+		"PostCount":       postCount,
+		"CommentCount":    commentCount,
+		"CheckedIn":       services.HasCheckedInToday(user.ID),
+		"RecentBookmarks": recent,
+		"BookmarkCount":   bookmarkCount,
 	})
 }
 

@@ -1,287 +1,55 @@
 {{ template "base.html" . }}
-
-{{ define "scripts" }}
-{{ template "ad_script" }}
+{{ define "html_attrs" }}{{ if .Posts }}{{ template "ads_on" }}{{ end }}{{ end }}
+{{ define "head" }}
 {{ template "page_meta" . }}
+{{ if eq .Active "top" }}
+<script type="application/ld+json">
+{"@context":"https://schema.org","@graph":[
+ {"@type":"Organization","@id":"{{ .SiteURL }}/#organization","name":"ZhuLink 竹林","url":"{{ .SiteURL }}/","logo":"{{ .SiteURL }}/static/img/logo.svg","description":"去算法推荐、依靠用户共识筛选内容的中文资讯社区"},
+ {"@type":"WebSite","@id":"{{ .SiteURL }}/#website","name":"ZhuLink 竹林","url":"{{ .SiteURL }}/","inLanguage":"zh-CN","publisher":{"@id":"{{ .SiteURL }}/#organization"},
+  "potentialAction":{"@type":"SearchAction","target":"{{ .SiteURL }}/search?q={search_term_string}","query-input":"required name=search_term_string"}}
+]}
+</script>
 {{ end }}
-
+{{ if .Node }}
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[
+ {"@type":"ListItem","position":1,"name":"ZhuLink 竹林","item":"{{ .SiteURL }}/"},
+ {"@type":"ListItem","position":2,"name":"节点","item":"{{ .SiteURL }}/nodes"},
+ {"@type":"ListItem","position":3,"name":"{{ .Node.Name }}"}]}
+</script>
+{{ end }}
+{{ end }}
 
 {{ define "content" }}
-<!-- Pragmatic Aesthetics: 黄金比例双栏布局 -->
+<div class="wrap layout">
+<main>
+  {{ if .Node }}
+  <nav class="crumbs" aria-label="位置"><a href="/">竹林</a><span>›</span><a href="/nodes">节点</a><span>›</span><span>{{ .Node.Name }}</span></nav>
+  <header class="node-hero">
+    <h1>{{ .Node.Name }}</h1>
+    <p>{{ or .Node.Description "这个节点还没有介绍。" }}</p>
+  </header>
+  {{ else }}
+  <div class="page-title">
+    <h1>{{ if eq .Active "top" }}热门{{ else }}最新{{ end }}</h1>
+    <nav class="tabs" aria-label="排序"><a href="/"{{ if eq .Active "top" }} aria-current="page"{{ end }}>热门</a><a href="/new"{{ if eq .Active "new" }} aria-current="page"{{ end }}>最新</a><a href="/top">周榜</a></nav>
+  </div>
+  {{ end }}
 
-{{ if not .Posts }}
-<!-- 空状态 -->
-<section class="py-24 md:py-32 text-center max-w-2xl mx-auto">
-    <h1 class="font-sans font-bold text-2xl md:text-3xl text-ink">
-        还没有内容
-    </h1>
-    <p class="text-base text-stone-500 mt-4 mb-8">
-        成为第一个分享优质内容的人。
-    </p>
-    <a href="/submit"
-        class="inline-block bg-moss text-white px-6 py-2.5 rounded-md font-medium hover:opacity-90 transition">
-        发布新内容
-    </a>
-</section>
-
-{{ else }}
-
-<!-- 双栏布局: 8:4 黄金比例 -->
-<div class="grid grid-cols-12 gap-4 md:gap-12">
-
-    <!-- 主内容区: col-span-8 -->
-    <div class="col-span-12 lg:col-span-8">
-
-        <!-- 节点页显示节点标题；热门/最新页的 h1 只给搜索引擎和读屏，不改变视觉 -->
-        {{ if not .Node }}
-        <h1 class="sr-only">{{ if eq .Active "top" }}ZhuLink 竹林：去算法的高质量资讯社区{{ else }}{{ .Title }} - ZhuLink 竹林{{ end }}</h1>
-        {{ end }}
-        {{ if .Node }}
-        <header class="mb-6 pb-6 border-b border-stone-200">
-            <div class="flex items-start gap-3">
-                <div class="flex-shrink-0 w-12 h-12 bg-moss/10 rounded-lg flex items-center justify-center">
-                    <svg class="icon w-6 h-6 text-moss" aria-hidden="true"><use href="#i-hash"/></svg>
-                </div>
-                <div class="flex-grow min-w-0">
-                    <h1 class="font-sans font-bold text-2xl md:text-3xl text-ink mb-2">
-                        {{ .Node.Name }}
-                    </h1>
-                    {{ if .Node.Description }}
-                    <p class="text-base text-stone-600 leading-relaxed">
-                        {{ .Node.Description }}
-                    </p>
-                    {{ else }}
-                    <p class="text-base text-stone-400 italic">
-                        暂无描述
-                    </p>
-                    {{ end }}
-                </div>
-            </div>
-        </header>
-        {{ end }}
-
-        <!-- 帖子列表 -->
-        <ul class="divide-y divide-stone-200/60">
-            {{ range $index, $post := .Posts }}
-            <li class="py-3 flex items-start gap-2 md:gap-3">
-
-                <!-- 点赞数（共识信号） -->
-                {{ template "upvotes" . }}
-
-                <!-- Content -->
-                <div class="flex-grow min-w-0 overflow-hidden">
-                    <!-- Title + Domain -->
-                    <div class="leading-snug line-clamp-2">
-                        {{ if .IsTop }}
-                        <span
-                            class="inline-flex items-center gap-0.5 px-1.5 py-0.5 bg-amber-50 text-amber-700 rounded text-[10px] font-bold uppercase tracking-wider mr-1 border border-amber-100/50 vertical-align-middle">
-                            <svg class="icon w-3 h-3 fill-current" aria-hidden="true"><use href="#i-pin"/></svg>
-                            置顶
-                        </span>
-                        {{ end }}
-                        {{ if .SafeURL }}
-                        <a href="/p/{{ .Pid }}" data-ext-url="{{ .SafeURL }}" onclick="window.open(this.dataset.extUrl, '_blank', 'noopener'); return true;"
-                            class="font-sans font-medium text-base text-ink hover:text-moss transition-colors visited-link">
-                            {{ .Title }}
-                            <svg class="icon w-3.5 h-3.5 text-stone-400 inline-block ml-1" aria-hidden="true"><use href="#i-external-link"/></svg>
-                        </a>
-                        {{ else }}
-                        <a href="/p/{{ .Pid }}"
-                            class="font-sans font-medium text-base text-ink hover:text-moss transition-colors visited-link">
-                            {{ .Title }}
-                        </a>
-                        {{ end }}
-                    </div>
-
-                    <!-- Meta Row -->
-                    <p class="text-xs text-stone-500 mt-1 flex flex-wrap items-center gap-x-2">
-                        <a href="/u/{{ .User.ID }}"
-                            class="hover:text-moss transition-colors inline-flex items-center gap-1 flex-shrink-0">
-                            <svg class="icon w-3 h-3" aria-hidden="true"><use href="#i-user"/></svg>
-                            <span class="truncate max-w-[100px]">{{ .User.Username }}</span>
-                        </a>
-                        <span class="text-stone-300">·</span>
-                        <span class="whitespace-nowrap">{{ timeAgo .CreatedAt }}</span>
-                        <span class="text-stone-300">·</span>
-                        <span class="inline-flex items-center gap-1 flex-shrink-0">
-                            <svg class="icon w-3 h-3" aria-hidden="true"><use href="#i-eye"/></svg>
-                            {{ .Views }}
-                        </span>
-                        <span class="text-stone-300">·</span>
-                        <a href="/p/{{ .Pid }}"
-                            class="hover:text-moss transition-colors inline-flex items-center gap-1 flex-shrink-0">
-                            <svg class="icon w-3 h-3" aria-hidden="true"><use href="#i-message-square"/></svg>
-                            {{ .CommentCount }}
-                        </a>
-                    </p>
-                </div>
-
-                <!-- Node Badge -->
-                <div class="flex-shrink-0">
-                    <a href="/t/{{ .Node.Name }}"
-                        class="inline-block px-2 py-1 text-xs font-medium text-green-800 bg-moss/10 rounded hover:bg-moss/20 transition-colors whitespace-nowrap">
-                        {{ .Node.Name }}
-                    </a>
-                </div>
-
-            </li>
-            <!-- 广告：信息流第 6、18 条之后 -->
-            {{ if or (eq $index 5) (eq $index 17) }}
-            <li class="py-3 ad-li ad-wrap">{{ template "ad_unit" 280 }}</li>
-            {{ end }}
-            {{ end }}
-        </ul>
-
-        <!-- 分页组件 -->
-        {{ if gt .TotalPages 1 }}
-        <nav class="mt-8 flex justify-center items-center gap-2" aria-label="分页导航">
-            <!-- 上一页 -->
-            {{ if gt .CurrentPage 1 }}
-            <a href="?page={{ sub .CurrentPage 1 }}"
-                class="inline-flex items-center gap-1 px-3 py-2 text-sm font-medium text-ink bg-stone-50 rounded-md hover:bg-moss/10 hover:text-moss transition-colors">
-                <svg class="icon w-4 h-4" aria-hidden="true"><use href="#i-chevron-left"/></svg>
-                <span>上一页</span>
-            </a>
-            {{ else }}
-            <span
-                class="inline-flex items-center gap-1 px-3 py-2 text-sm font-medium text-stone-300 bg-stone-50/50 rounded-md cursor-not-allowed">
-                <svg class="icon w-4 h-4" aria-hidden="true"><use href="#i-chevron-left"/></svg>
-                <span>上一页</span>
-            </span>
-            {{ end }}
-
-            <!-- 页码列表 -->
-            <div class="flex items-center gap-1">
-                {{ $currentPage := .CurrentPage }}
-                {{ $totalPages := .TotalPages }}
-                {{ $active := .Active }}
-
-                <!-- 始终显示第一页 -->
-                {{ if eq $currentPage 1 }}
-                <span class="px-3 py-2 text-sm font-bold text-white bg-moss rounded-md">1</span>
-                {{ else }}
-                <a href="?page=1"
-                    class="px-3 py-2 text-sm font-medium text-ink bg-stone-50 rounded-md hover:bg-moss/10 hover:text-moss transition-colors">1</a>
-                {{ end }}
-
-                <!-- 左侧省略号 -->
-                {{ if gt $currentPage 3 }}
-                <span class="px-2 text-stone-400">...</span>
-                {{ end }}
-
-                <!-- 当前页附近的页码 -->
-                {{ range $page := iterate $totalPages }}
-                {{ if and (gt $page 1) (lt $page $totalPages) }}
-                {{ if or (eq $page (sub $currentPage 1)) (eq $page $currentPage) (eq $page (add $currentPage 1)) }}
-                {{ if eq $page $currentPage }}
-                <span class="px-3 py-2 text-sm font-bold text-white bg-moss rounded-md">{{ $page }}</span>
-                {{ else }}
-                <a href="?page={{ $page }}"
-                    class="px-3 py-2 text-sm font-medium text-ink bg-stone-50 rounded-md hover:bg-moss/10 hover:text-moss transition-colors">{{
-                    $page }}</a>
-                {{ end }}
-                {{ end }}
-                {{ end }}
-                {{ end }}
-
-                <!-- 右侧省略号 -->
-                {{ if lt $currentPage (sub $totalPages 2) }}
-                <span class="px-2 text-stone-400">...</span>
-                {{ end }}
-
-                <!-- 始终显示最后一页 -->
-                {{ if gt $totalPages 1 }}
-                {{ if eq $currentPage $totalPages }}
-                <span class="px-3 py-2 text-sm font-bold text-white bg-moss rounded-md">{{ $totalPages }}</span>
-                {{ else }}
-                <a href="?page={{ $totalPages }}"
-                    class="px-3 py-2 text-sm font-medium text-ink bg-stone-50 rounded-md hover:bg-moss/10 hover:text-moss transition-colors">{{
-                    $totalPages }}</a>
-                {{ end }}
-                {{ end }}
-            </div>
-
-            <!-- 下一页 -->
-            {{ if lt .CurrentPage .TotalPages }}
-            <a href="?page={{ add .CurrentPage 1 }}"
-                class="inline-flex items-center gap-1 px-3 py-2 text-sm font-medium text-ink bg-stone-50 rounded-md hover:bg-moss/10 hover:text-moss transition-colors">
-                <span>下一页</span>
-                <svg class="icon w-4 h-4" aria-hidden="true"><use href="#i-chevron-right"/></svg>
-            </a>
-            {{ else }}
-            <span
-                class="inline-flex items-center gap-1 px-3 py-2 text-sm font-medium text-stone-300 bg-stone-50/50 rounded-md cursor-not-allowed">
-                <span>下一页</span>
-                <svg class="icon w-4 h-4" aria-hidden="true"><use href="#i-chevron-right"/></svg>
-            </span>
-            {{ end }}
-        </nav>
-        {{ end }}
-    </div>
-
-    <!-- 侧边栏: col-span-4, sticky -->
-    <aside class="hidden lg:block lg:col-span-4">
-        <div class="sticky top-24 space-y-6">
-
-            <!-- Component A: Submit Button -->
-            <a href="/submit"
-                class="block bg-moss text-white w-full text-center py-2.5 rounded-md font-medium hover:opacity-90 transition">
-                发布新内容
-            </a>
-
-            <!-- Component B: Site Description -->
-            <div class="bg-stone-50 rounded-lg p-4">
-                <h3 class="font-bold text-ink mb-2">关于 ZhuLink</h3>
-                <p class="text-sm text-stone-600 leading-relaxed">
-                    一个由用户分享、推荐优质资讯的社区，依靠用户共识挑出值得一读的内容。
-                </p>
-            </div>
-
-            <!-- 广告：侧栏，放在节点导航上方，保证 sticky 时在视口内 -->
-            {{ template "ad_unit" 250 }}
-
-            <!-- Component C: 节点导航 -->
-            {{ if .Nodes }}
-            <div class="bg-stone-50 rounded-lg p-4">
-                <div class="flex items-center justify-between mb-3">
-                    <h3 class="font-bold text-ink">节点导航</h3>
-                    <a href="/nodes" class="text-xs text-moss hover:underline">全部</a>
-                </div>
-                <div class="divide-y divide-stone-200/60">
-                    {{ range .Nodes }}
-                    <a href="/t/{{ .Name }}"
-                        class="block py-2 hover:bg-white/50 -mx-1 px-1 rounded transition-colors group">
-                        <div class="flex items-center gap-1.5">
-                            <svg class="icon w-3.5 h-3.5 text-moss flex-shrink-0" aria-hidden="true"><use href="#i-hash"/></svg>
-                            <span class="text-sm text-ink group-hover:text-moss">{{ .Name }}</span>
-                        </div>
-                        {{ if .Description }}
-                        <p class="text-xs text-stone-400 mt-0.5 pl-5 line-clamp-1">{{ .Description }}</p>
-                        {{ end }}
-                    </a>
-                    {{ end }}
-                </div>
-            </div>
-            {{ end }}
-
-        </div>
-    </aside>
-
+  {{ if not .Posts }}
+  <div class="empty">
+    <svg class="icon" aria-hidden="true"><use href="#i-leaf"/></svg>
+    <p class="poem">竹影扫阶尘不动</p>
+    <p>{{ if .Node }}这个节点还没有帖子，{{ else }}还没有内容，{{ end }}成为第一个分享的人。</p>
+    <a class="btn btn-primary" href="/submit">发布新内容</a>
+  </div>
+  {{ else }}
+  {{ if eq (or .CurrentPage 1) 1 }}<p class="since" hidden>上次来过之后有 <b class="num">0</b> 篇新帖，已标出。</p>{{ end }}
+  {{ template "post_rows" dict "Posts" .Posts "Ads" true }}
+  {{ template "pager" dict "Path" .PagePath "Query" "" "Current" .CurrentPage "Total" .TotalPages }}
+  {{ end }}
+</main>
+{{ template "rail" dict "Ads" .Posts "Node" (or (and .Node .Node.Name) "") }}
 </div>
-
-{{ end }}
-
-<style>
-    /* CSS 渲染优化：屏幕外的列表项不渲染 */
-    .divide-y>li {
-        content-visibility: auto;
-        contain-intrinsic-size: 0 72px;
-        /* 预估高度 */
-    }
-
-    /* 广告项不能跳过渲染，否则 AdSense 量到宽度为 0 无法出广告 */
-    .divide-y>li.ad-li {
-        content-visibility: visible;
-    }
-</style>
 {{ end }}

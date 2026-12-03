@@ -152,6 +152,39 @@ func (h *SEOHandler) SitemapStaticXML(c *gin.Context) {
 `, siteURL, url.PathEscape(node.Name), nodeLastmod))
 	}
 
+	// 关于、隐私政策
+	for _, p := range []string{"/about", "/privacy"} {
+		xml.WriteString(fmt.Sprintf(`  <url>
+    <loc>%s%s</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.4</priority>
+  </url>
+`, siteURL, p))
+	}
+
+	// 按月归档：每月一个固定地址，是老帖子最稳定的入口
+	for _, m := range archiveMonths() {
+		xml.WriteString(fmt.Sprintf(`  <url>
+    <loc>%s/archive/%s</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
+  </url>
+`, siteURL, m.Month))
+	}
+
+	// 最近半年的周榜：生成后不再变化
+	week := lastCompleteWeek(time.Now())
+	for i := 0; i < 26; i++ {
+		xml.WriteString(fmt.Sprintf(`  <url>
+    <loc>%s/top/%s</loc>
+    <lastmod>%s</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.5</priority>
+  </url>
+`, siteURL, weekSlug(week), week.AddDate(0, 0, 7).Format("2006-01-02")))
+		week = week.AddDate(0, 0, -7)
+	}
+
 	xml.WriteString(`</urlset>`)
 
 	c.Header("Content-Type", "application/xml; charset=utf-8")

@@ -1,18 +1,11 @@
 {{ template "base.html" . }}
-
-{{ define "scripts" }}
-{{/* noindex 的帖子（低质/敏感内容）不放广告：AdSense 不允许广告和这类内容同页 */}}
-{{ if not $.NoIndex }}{{ template "ad_script" }}{{ end }}
-<!-- Marked.js -->
-<script defer src="https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js" integrity="sha384-948ahk4ZmxYVYOc+rxN1H2gM1EJ2Duhp7uHtZ4WSLkV4Vtx5MUqnV+l7u9B+jFv+" crossorigin="anonymous"></script>
-<script defer src="{{ asset "js/editor.js" }}"></script>
-
-<!-- SEO Meta标签 -->
+{{/* 被 AI 判为 noindex 的帖子：base.html 输出 noindex 标签，这里只是不放广告 */}}
+{{ define "html_attrs" }}{{ if not .NoIndex }}{{ template "ads_on" }}{{ end }}{{ end }}
+{{ define "head" }}
 <meta name="description" content="{{ .Description }}">
 <meta name="keywords" content="{{ .Keywords }}">
 <meta name="author" content="{{ .Author }}">
-
-<!-- Open Graph标签 (用于社交媒体分享) -->
+<link rel="canonical" href="{{ .FullURL }}">
 <meta property="og:type" content="article">
 <meta property="og:title" content="{{ .Post.Title }}">
 <meta property="og:description" content="{{ .Description }}">
@@ -23,17 +16,11 @@
 <meta property="article:published_time" content="{{ .PublishedTime }}">
 <meta property="article:modified_time" content="{{ .ModifiedTime }}">
 <meta property="article:section" content="{{ .Post.Node.Name }}">
-
-<!-- Twitter Card标签 -->
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="{{ .Post.Title }}">
 <meta name="twitter:description" content="{{ .Description }}">
 <meta name="twitter:image" content="{{ .ImageURL }}">
-
-<!-- Canonical链接 -->
-<link rel="canonical" href="{{ .FullURL }}">
-
-<!-- JSON-LD 结构化数据：社区帖子用 DiscussionForumPosting（Google 论坛/社区内容的推荐类型），评论一并标注 -->
+<!-- 社区帖子用 DiscussionForumPosting（Google 论坛/社区内容的推荐类型），评论一并标注 -->
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -45,705 +32,151 @@
   "description": "{{ .Description }}",
   "text": "{{ if .Post.Content }}{{ .Post.Content }}{{ else }}{{ .Description }}{{ end }}",
   "image": "{{ .ImageURL }}",
-  "author": {
-    "@type": "Person",
-    "name": "{{ .Author }}",
-    "url": "{{ .SiteURL }}/u/{{ .Post.User.ID }}"
-  },
+  "author": {"@type": "Person", "name": "{{ .Author }}", "url": "{{ .SiteURL }}/u/{{ .Post.User.ID }}"},
   "datePublished": "{{ .PublishedTime }}",
   "dateModified": "{{ .ModifiedTime }}",
   "articleSection": "{{ .Post.Node.Name }}",
-  "isPartOf": {
-    "@type": "CollectionPage",
-    "name": "{{ .Post.Node.Name }}",
-    "url": "{{ .SiteURL }}/t/{{ .Post.Node.Name }}"
-  },{{ if .Post.SafeURL }}
-  "sharedContent": {
-    "@type": "WebPage",
-    "url": "{{ .Post.SafeURL }}"
-  },{{ end }}
+  "isPartOf": {"@type": "CollectionPage", "name": "{{ .Post.Node.Name }}", "url": "{{ .SiteURL }}/t/{{ .Post.Node.Name }}"},{{ if .Post.SafeURL }}
+  "sharedContent": {"@type": "WebPage", "url": "{{ .Post.SafeURL }}"},{{ end }}
   "commentCount": {{ len .Comments }},
   "interactionStatistic": [
-    {
-      "@type": "InteractionCounter",
-      "interactionType": "https://schema.org/ViewAction",
-      "userInteractionCount": {{ .Post.Views }}
-    },
-    {
-      "@type": "InteractionCounter",
-      "interactionType": "https://schema.org/CommentAction",
-      "userInteractionCount": {{ len .Comments }}
-    },
-    {
-      "@type": "InteractionCounter",
-      "interactionType": "https://schema.org/LikeAction",
-      "userInteractionCount": {{ .UpvoteCount }}
-    }
+    {"@type": "InteractionCounter", "interactionType": "https://schema.org/ViewAction", "userInteractionCount": {{ .Post.Views }}},
+    {"@type": "InteractionCounter", "interactionType": "https://schema.org/CommentAction", "userInteractionCount": {{ len .Comments }}},
+    {"@type": "InteractionCounter", "interactionType": "https://schema.org/LikeAction", "userInteractionCount": {{ .UpvoteCount }}}
   ],
   "comment": [{{ range $i, $c := .Comments }}{{ if $i }},{{ end }}
-    {
-      "@type": "Comment",
-      "url": "{{ $.FullURL }}#comment-{{ $c.ID }}",
-      "text": "{{ $c.Content }}",
-      "datePublished": "{{ $c.CreatedAt.Format "2006-01-02T15:04:05Z07:00" }}",
-      "author": {
-        "@type": "Person",
-        "name": "{{ $c.User.Username }}",
-        "url": "{{ $.SiteURL }}/u/{{ $c.User.ID }}"
-      }
-    }{{ end }}
+    {"@type": "Comment", "url": "{{ $.FullURL }}#comment-{{ $c.ID }}", "text": "{{ $c.Content }}", "datePublished": "{{ $c.CreatedAt.Format "2006-01-02T15:04:05Z07:00" }}",
+     "author": {"@type": "Person", "name": "{{ $c.User.Username }}", "url": "{{ $.SiteURL }}/u/{{ $c.User.ID }}"}}{{ end }}
   ]
 }
 </script>
-<!-- 面包屑：首页 › 节点 › 帖子 -->
 <script type="application/ld+json">
-{
-  "@context": "https://schema.org",
-  "@type": "BreadcrumbList",
-  "itemListElement": [
-    { "@type": "ListItem", "position": 1, "name": "ZhuLink 竹林", "item": "{{ .SiteURL }}/" },
-    { "@type": "ListItem", "position": 2, "name": "{{ .Post.Node.Name }}", "item": "{{ .SiteURL }}/t/{{ .Post.Node.Name }}" },
-    { "@type": "ListItem", "position": 3, "name": "{{ .Post.Title }}" }
-  ]
-}
+{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[
+ {"@type":"ListItem","position":1,"name":"ZhuLink 竹林","item":"{{ .SiteURL }}/"},
+ {"@type":"ListItem","position":2,"name":"{{ .Post.Node.Name }}","item":"{{ .SiteURL }}/t/{{ .Post.Node.Name }}"},
+ {"@type":"ListItem","position":3,"name":"{{ .Post.Title }}"}]}
 </script>
 {{ end }}
 
 {{ define "content" }}
-
-<!-- Prose 样式组件 -->
-{{ template "prose_styles" . }}
-
-<!-- 双栏布局: 8:4 黄金比例 -->
-<div class="grid grid-cols-12 gap-6 md:gap-12">
-
-    <!-- 主内容区: col-span-8 -->
-    <div class="col-span-12 lg:col-span-8">
-
-        <!-- Article Section -->
-        <article class="mb-8 md:mb-12">
-            <!-- Header -->
-            <header class="mb-8">
-                <!-- Title -->
-                <h1 class="font-sans font-bold text-2xl md:text-3xl text-ink leading-tight mb-3 break-words">
-                    {{ .Post.Title }}
-                </h1>
-                {{ if .Post.SafeURL }}
-                <a href="{{ .Post.SafeURL }}" target="_blank" rel="noopener nofollow"
-                    class="block text-sm font-normal text-stone-400 -mt-2 mb-3 truncate hover:text-moss transition-colors">
-                    {{ .Post.SafeURL }} <svg
-                        class="icon w-4 h-4 inline-block -mt-1 ml-0.5 text-stone-300" aria-hidden="true"><use href="#i-external-link"/></svg>
-                </a>
-                {{ end }}
-
-                <!-- Meta -->
-                <div class="flex flex-wrap items-center text-sm text-stone-500 gap-y-2">
-                    <span class="inline-flex items-center">
-                        <svg class="icon w-3.5 h-3.5 mr-1.5 opacity-70" aria-hidden="true"><use href="#i-user"/></svg>
-                        <a href="/u/{{ .Post.User.ID }}" class="font-medium hover:text-moss transition-colors">
-                            {{ if eq .Post.SourceType "rss" }}由 {{ .Post.User.Username }} 推荐{{ else }}{{
-                            .Post.User.Username }}{{ end }}
-                        </a>
-                    </span>
-
-                    <span class="text-stone-300 mx-2">·</span>
-
-                    <span title="{{ .Post.CreatedAt }}">
-                        {{ timeAgo .Post.CreatedAt }}
-                    </span>
-
-                    <span class="text-stone-300 mx-2">·</span>
-
-                    <a href="/t/{{ .Post.Node.Name }}"
-                        class="inline-flex items-center hover:text-moss transition-colors">
-                        <svg class="icon w-3.5 h-3.5 mr-1.5 opacity-70" aria-hidden="true"><use href="#i-folder"/></svg>
-                        {{ .Post.Node.Name }}
-                    </a>
-
-                    <span class="text-stone-300 mx-2">·</span>
-
-                    <span class="inline-flex items-center">
-                        <svg class="icon w-3.5 h-3.5 mr-1.5 opacity-70" aria-hidden="true"><use href="#i-eye"/></svg>
-                        {{ .Post.Views }}
-                    </span>
-
-                    <span class="text-stone-300 mx-2">·</span>
-
-                    <a href="#comments" class="inline-flex items-center hover:text-moss transition-colors">
-                        <svg class="icon w-3.5 h-3.5 mr-1.5 opacity-70" aria-hidden="true"><use href="#i-message-square"/></svg>
-                        {{ len .Comments }}
-                    </a>
-
-                    {{ if and .CurrentUser (eq .CurrentUser.ID .Post.UserID) }}
-                    <span class="text-stone-300 mx-2">·</span>
-                    <a href="/p/{{ .Post.Pid }}/edit" class="text-stone-400 hover:text-moss transition-colors text-xs">
-                        编辑
-                    </a>
-                    <span class="text-stone-300 mx-2">·</span>
-                    <button hx-delete="/p/{{ .Post.Pid }}" hx-confirm="确定要移除这棵竹子吗？"
-                        class="text-stone-400 hover:text-red-600 transition-colors cursor-pointer text-xs">
-                        删除
-                    </button>
-                    {{ end }}
-                </div>
-            </header>
-
-            <!-- Content Body -->
-            {{ if .PostContent }}
-            <div class="article-content overflow-hidden">
-                <div class="prose prose-stone max-w-none prose-lg
-                    prose-a:text-moss prose-a:no-underline hover:prose-a:underline
-                    prose-headings:font-bold prose-headings:text-ink
-                    prose-p:text-stone-700 prose-p:leading-loose
-                    prose-code:text-moss-dark prose-code:bg-stone-100 prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded
-                    prose-pre:bg-neutral-800 prose-pre:text-neutral-200 prose-pre:shadow-lg prose-pre:border prose-pre:border-neutral-700
-                    min-w-0 overflow-x-auto">
-                    {{ .PostContent }}
-                </div>
-            </div>
-            {{ end }}
-
-            <!-- 阅读操作栏 -->
-            <div class="mt-8 flex flex-wrap items-center justify-center gap-2 text-sm" x-data="{ shareOpen: false }">
-                {{ if .CurrentUser }}
-                <button hx-post="/bookmark/{{.Post.ID}}" hx-swap="innerHTML" hx-target="#bookmark-content-{{.Post.ID}}"
-                    class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-stone-200 bg-white text-stone-600 hover:border-amber-200 hover:text-amber-600 hover:bg-amber-50/40 transition-colors group"
-                    title="收藏">
-                    <span id="bookmark-content-{{.Post.ID}}" class="inline-flex items-center gap-1.5">
-                        {{ if .IsBookmarked }}
-                        <svg class="icon w-4 h-4 text-amber-500 fill-amber-500" aria-hidden="true"><use href="#i-bookmark"/></svg>
-                        <span>收藏 {{ .BookmarkCount }}</span>
-                        {{ else }}
-                        <svg
-                            class="icon w-4 h-4 text-stone-400 group-hover:text-amber-500 transition-colors" aria-hidden="true"><use href="#i-bookmark"/></svg>
-                        <span>收藏 {{ .BookmarkCount }}</span>
-                        {{ end }}
-                    </span>
-                </button>
-
-                <button hx-post="/vote/post/{{.Post.ID}}" hx-swap="innerHTML" hx-target="#score-post-{{.Post.ID}}"
-                    class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-stone-200 bg-white text-stone-600 hover:border-moss/30 hover:text-moss hover:bg-moss/5 transition-colors"
-                    title="点赞">
-                    <svg class="icon w-4 h-4" aria-hidden="true"><use href="#i-triangle"/></svg>
-                    <span>赞</span>
-                    <span id="score-post-{{.Post.ID}}" class="font-semibold">{{ .UpvoteCount }}</span>
-                </button>
-
-                <button hx-post="/vote/post/{{.Post.ID}}/down" hx-swap="innerHTML" hx-target="#downvote-{{.Post.ID}}"
-                    class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-stone-200 bg-white text-stone-500 hover:border-stone-300 hover:text-ink hover:bg-stone-50 transition-colors"
-                    title="点踩">
-                    <svg class="icon w-4 h-4 rotate-180" aria-hidden="true"><use href="#i-triangle"/></svg>
-                    <span>踩</span>
-                    <span id="downvote-{{.Post.ID}}" class="font-semibold">{{ .DownvoteCount }}</span>
-                </button>
-                {{ end }}
-
-                <div class="relative" @click.outside="shareOpen = false">
-                    <button @click="shareOpen = !shareOpen"
-                        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-stone-200 bg-white text-stone-600 hover:border-moss/30 hover:text-moss hover:bg-moss/5 transition-colors"
-                        title="分享">
-                        <svg class="icon w-4 h-4" aria-hidden="true"><use href="#i-share-2"/></svg>
-                        <span>分享</span>
-                    </button>
-                    <div x-show="shareOpen" x-cloak x-transition:enter="transition ease-out duration-150"
-                        x-transition:enter-start="opacity-0 translate-y-1"
-                        x-transition:enter-end="opacity-100 translate-y-0"
-                        x-transition:leave="transition ease-in duration-100"
-                        x-transition:leave-start="opacity-100 translate-y-0"
-                        x-transition:leave-end="opacity-0 translate-y-1"
-                        class="absolute left-1/2 z-20 mt-2 w-44 -translate-x-1/2 rounded-lg border border-stone-100 bg-white p-1.5 text-sm shadow-xl">
-                        <a href="https://twitter.com/intent/tweet?text={{ .Post.Title | urlquery }}&url={{ .FullURL | urlquery }}"
-                            target="_blank" rel="noopener noreferrer"
-                            class="flex items-center gap-2 rounded-md px-3 py-2 text-stone-600 hover:bg-stone-50 hover:text-ink transition-colors">
-                            <span class="w-4 text-center font-semibold">X</span>
-                            <span>Twitter / X</span>
-                        </a>
-                        <a href="https://www.facebook.com/sharer/sharer.php?u={{ .FullURL | urlquery }}"
-                            target="_blank" rel="noopener noreferrer"
-                            class="flex items-center gap-2 rounded-md px-3 py-2 text-stone-600 hover:bg-stone-50 hover:text-ink transition-colors">
-                            <span class="w-4 text-center font-semibold">f</span>
-                            <span>Facebook</span>
-                        </a>
-                        <a href="https://www.linkedin.com/sharing/share-offsite/?url={{ .FullURL | urlquery }}"
-                            target="_blank" rel="noopener noreferrer"
-                            class="flex items-center gap-2 rounded-md px-3 py-2 text-stone-600 hover:bg-stone-50 hover:text-ink transition-colors">
-                            <span class="w-4 text-center font-semibold">in</span>
-                            <span>LinkedIn</span>
-                        </a>
-                        <button @click="copyArticleLink(); shareOpen = false"
-                            class="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-stone-600 hover:bg-stone-50 hover:text-moss transition-colors">
-                            <svg class="icon w-4 h-4" aria-hidden="true"><use href="#i-link"/></svg>
-                            <span>复制链接</span>
-                        </button>
-                    </div>
-                </div>
-
-                {{ if .CurrentUser }}
-                <button onclick="reportItem('post', {{.Post.ID}})"
-                    class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-transparent text-stone-400 hover:text-red-600 hover:bg-red-50 transition-colors"
-                    title="举报">
-                    <svg class="icon w-4 h-4" aria-hidden="true"><use href="#i-flag"/></svg>
-                    <span>举报</span>
-                </button>
-                {{ end }}
-            </div>
-
-            <!-- 复制链接提示 -->
-            <div id="copy-toast" class="fixed top-8 left-1/2 -translate-x-1/2 px-4 py-2 bg-moss text-white text-sm rounded-lg shadow-lg opacity-0 pointer-events-none transition-opacity duration-300 z-50">
-                已复制到剪贴板
-            </div>
-
-            <script>
-                // 复制文章标题和链接
-                function copyArticleLink() {
-                    const title = {{ .Post.Title | js }};
-                    const url = {{ .FullURL | js }};
-                    const text = title + '\n' + url;
-
-                    navigator.clipboard.writeText(text).then(() => {
-                        // 显示成功提示
-                        const toast = document.getElementById('copy-toast');
-                        toast.classList.remove('opacity-0');
-                        toast.classList.add('opacity-100');
-
-                        // 2秒后隐藏
-                        setTimeout(() => {
-                            toast.classList.remove('opacity-100');
-                            toast.classList.add('opacity-0');
-                        }, 2000);
-                    }).catch(err => {
-                        // 备用方案：使用传统方法
-                        const textarea = document.createElement('textarea');
-                        textarea.value = text;
-                        textarea.style.position = 'fixed';
-                        textarea.style.opacity = '0';
-                        document.body.appendChild(textarea);
-                        textarea.select();
-                        document.execCommand('copy');
-                        document.body.removeChild(textarea);
-
-                        const toast = document.getElementById('copy-toast');
-                        toast.classList.remove('opacity-0');
-                        toast.classList.add('opacity-100');
-                        setTimeout(() => {
-                            toast.classList.remove('opacity-100');
-                            toast.classList.add('opacity-0');
-                        }, 2000);
-                    });
-                }
-            </script>
-
-            {{ if .CurrentUser }}
-            <!-- Admin Actions -->
-            {{ if and .CurrentUser (eq .CurrentUser.Role "admin") }}
-            <div
-                class="mt-8 p-4 bg-stone-50/50 rounded-xl border border-dashed border-stone-200 flex flex-wrap items-center justify-center gap-4">
-                <span class="text-xs font-bold text-stone-400 uppercase tracking-widest mr-2">管理操作</span>
-
-                <button hx-post="/admin/post/{{.Post.Pid}}/top" hx-swap="innerHTML"
-                    class="px-4 py-1.5 bg-white border border-stone-200 rounded-lg text-sm font-medium text-stone-600 hover:border-moss hover:text-moss transition-all shadow-sm">
-                    {{ if .Post.IsTop }}取消置顶{{ else }}置顶{{ end }}
-                </button>
-
-                <div class="flex items-center">
-                    <select onchange="moveNode('{{.Post.Pid}}', this.value)"
-                        class="px-3 py-1.5 bg-white border border-stone-200 rounded-lg text-sm text-stone-600 focus:ring-1 focus:ring-moss focus:border-moss outline-none shadow-sm transition-all cursor-pointer">
-                        <option value="">移动至新节点</option>
-                        {{ range .Nodes }}
-                        <option value="{{.ID}}" {{ if eq .ID $.Post.NodeID }}disabled{{ end }}>{{.Name}}</option>
-                        {{ end }}
-                    </select>
-                </div>
-
-                <button hx-delete="/admin/post/{{.Post.Pid}}" hx-confirm="管理员确定要删除这棵竹子吗？"
-                    class="px-4 py-1.5 bg-white border border-red-100 rounded-lg text-sm font-medium text-red-400 hover:bg-red-500 hover:text-white transition-all shadow-sm">
-                    彻底删除
-                </button>
-            </div>
-
-            <script>
-                function moveNode(pid, nodeID) {
-                    if (!nodeID) return;
-                    if (confirm('确定要移动节点吗？')) {
-                        const formData = new FormData();
-                        formData.append('node_id', nodeID);
-                        fetch('/admin/post/' + pid + '/move', {
-                            method: 'POST',
-                            body: formData,
-                            headers: { 'HX-Request': 'true' }
-                        }).then(r => { if (r.ok) location.reload(); });
-                    }
-                }
-            </script>
-            {{ end }}
-
-            <script>
-                function reportItem(type, id) {
-                    const reason = prompt('请输入举报原因：');
-                    if (reason) {
-                        const formData = new FormData();
-                        formData.append('reason', reason);
-                        fetch('/report/' + type + '/' + id, {
-                            method: 'POST',
-                            body: formData,
-                            headers: { 'HX-Request': 'true' }
-                        }).then(async r => {
-                            if (r.ok) {
-                                alert('举报已提交，感谢您的维护！');
-                            } else {
-                                // 被限频或禁言时，服务端会返回一句说明
-                                const msg = (await r.text()).trim();
-                                alert(msg && msg.length < 100 ? msg : '举报失败，请稍后再试');
-                            }
-                        });
-                    }
-                }
-            </script>
-            {{ end }}
-
-            <!-- 广告：正文结束后（纯外链无正文的帖子不放，避免广告多于内容） -->
-            {{ if and .PostContent (not $.NoIndex) }}
-            <div class="mt-10 ad-wrap">{{ template "ad_unit" 280 }}</div>
-            {{ end }}
-
-            <!-- 上一篇/下一篇导航 -->
-            {{ if or .HasPrev .HasNext }}
-            <nav class="mt-10 pt-6 border-t border-stone-200">
-                <div class="flex justify-between items-stretch gap-4">
-                    <!-- 上一篇 -->
-                    <div class="flex-1 min-w-0">
-                        {{ if .HasPrev }}
-                        <a href="/p/{{ .PrevPost.Pid }}"
-                            class="group flex flex-col p-4 rounded-lg border border-stone-200 hover:border-moss/50 hover:bg-moss/5 transition-all h-full">
-                            <span class="text-xs text-stone-400 mb-1 flex items-center gap-1">
-                                <svg class="icon w-3 h-3" aria-hidden="true"><use href="#i-chevron-left"/></svg>
-                                上一篇
-                            </span>
-                            <span
-                                class="text-sm font-medium text-stone-700 group-hover:text-moss transition-colors line-clamp-2">{{
-                                .PrevPost.Title }}</span>
-                        </a>
-                        {{ end }}
-                    </div>
-                    <!-- 下一篇 -->
-                    <div class="flex-1 min-w-0">
-                        {{ if .HasNext }}
-                        <a href="/p/{{ .NextPost.Pid }}"
-                            class="group flex flex-col p-4 rounded-lg border border-stone-200 hover:border-moss/50 hover:bg-moss/5 transition-all h-full text-right">
-                            <span class="text-xs text-stone-400 mb-1 flex items-center justify-end gap-1">
-                                下一篇
-                                <svg class="icon w-3 h-3" aria-hidden="true"><use href="#i-chevron-right"/></svg>
-                            </span>
-                            <span
-                                class="text-sm font-medium text-stone-700 group-hover:text-moss transition-colors line-clamp-2">{{
-                                .NextPost.Title }}</span>
-                        </a>
-                        {{ end }}
-                    </div>
-                </div>
-            </nav>
-            {{ end }}
-
-            <!-- 相关文章推荐 (向量搜索 - SEO 友好结构) -->
-            {{ if .RelatedPosts }}
-            <aside class="mt-12 pt-8 related-posts-section" aria-labelledby="related-heading">
-                <h2 id="related-heading" class="font-bold text-ink text-lg mb-6">
-                    延伸阅读
-                </h2>
-                <ul class="space-y-6 related-posts-list">
-                    {{ range .RelatedPosts }}
-                    <li class="related-post-card group">
-                        <article>
-                            <h3 class="text-base text-ink group-hover:text-moss transition-colors leading-snug mb-2">
-                                <a href="/p/{{ .Pid }}" title="{{ .Title }}">
-                                    {{ .Title }}
-                                </a>
-                            </h3>
-                            
-                            {{ if .SEODescription }}
-                            <p class="text-sm text-stone-500 line-clamp-2 leading-relaxed mb-3">
-                                {{ .SEODescription }}
-                            </p>
-                            {{ end }}
-
-                            <div class="flex items-center text-xs text-stone-400 gap-3">
-                                <span class="flex items-center">
-                                    {{ .Views }} 阅读
-                                </span>
-                                <span class="text-stone-300">·</span>
-                                <time datetime="{{ .CreatedAt.Format "2006-01-02" }}">
-                                    {{ .CreatedAt.Format "2006-01-02" }}
-                                </time>
-                            </div>
-                        </article>
-                    </li>
-                    {{ end }}
-                </ul>
-            </aside>
-            {{ end }}
-
-        </article>
-
-        <!-- 广告：延伸阅读之后、评论之前 -->
-        {{ if and .PostContent (not $.NoIndex) }}
-        <div class="mb-10 ad-wrap">{{ template "ad_unit" 280 }}</div>
-        {{ end }}
-
-        <!-- Divider -->
-        <hr class="border-stone-200/60 mb-10">
-
-        <!-- Comment Section -->
-        <section id="comments">
-            <!-- Comment List Header -->
-            <div class="mb-6">
-                <h3 class="font-bold text-ink text-lg flex items-center gap-2">
-                    评论
-                    <span class="text-sm font-normal text-stone-400 ml-1">{{ len .Comments }} 条</span>
-                </h3>
-            </div>
-
-            <!-- Comment List -->
-            {{ if .Comments }}
-            <div class="divide-y divide-stone-100">
-                {{ range .Comments }}
-                {{ template "comment_item" dict "ID" .ID "Cid" .Cid "Floor" .Floor "Score" .Score "User" .User "UserID"
-                .UserID "CreatedAt" .CreatedAt "ContentHTML" .ContentHTML "CurrentUser" $.CurrentUser }}
-                {{ end }}
-            </div>
-            {{ else }}
-            <div class="py-12 text-center bg-stone-50/50 rounded-lg border border-dashed border-stone-200 mb-8">
-                <p class="text-stone-400">暂无评论，来种下第一颗种子。</p>
-            </div>
-            {{ end }}
-
-            <!-- Comment Form (移到底部) -->
-            <div id="comment-form" class="mt-8 pt-8 border-t border-stone-200 scroll-mt-24">
-                <!-- 回复提示条 -->
-                <div id="reply-hint"
-                    class="hidden mb-4 p-3 bg-moss/5 border border-moss/20 rounded-lg flex justify-between items-center">
-                    <span class="text-sm text-moss">
-                        📝 正在回复 <span id="reply-hint-floor" class="font-bold"></span> 楼（<span
-                            id="reply-hint-user"></span>）
-                    </span>
-                    <button type="button" onclick="cancelReply()"
-                        class="text-xs text-stone-500 hover:text-red-500 transition-colors">
-                        取消回复
-                    </button>
-                </div>
-
-                <form action="/p/{{ .Post.Pid }}/comment" method="POST" class="relative group">
-                    <!-- 隐藏字段 -->
-                    <input type="hidden" name="parent_id" id="reply-parent-id" value="">
-                    <input type="hidden" name="reply_floor" id="reply-floor" value="">
-
-                    {{ template "markdown_editor" dict "Name" "content" "Placeholder" "发表你的见解... (支持 Markdown)" }}
-
-                    <div class="flex justify-end mt-3">
-                        <button type="submit" class="bg-moss text-white px-6 py-2 rounded-md font-medium text-sm
-                                   hover:bg-moss-dark transition-colors shadow-sm
-                                   disabled:opacity-50 disabled:cursor-not-allowed">
-                            发表评论
-                        </button>
-                    </div>
-                </form>
-            </div>
-        </section>
-
-        <!-- 回复交互脚本 -->
-        <script>
-            // 设置回复状态
-            function setReply(commentId, floor, username) {
-                document.getElementById('reply-parent-id').value = commentId;
-                document.getElementById('reply-floor').value = floor;
-                document.getElementById('reply-hint-floor').textContent = '#' + floor;
-                document.getElementById('reply-hint-user').textContent = '@' + username;
-                document.getElementById('reply-hint').classList.remove('hidden');
-
-                // 滚动到评论框
-                document.getElementById('comment-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
-
-                // 聚焦编辑器
-                setTimeout(() => {
-                    const editor = document.querySelector('#comment-form textarea');
-                    if (editor) editor.focus();
-                }, 300);
-            }
-
-            // 取消回复
-            function cancelReply() {
-                document.getElementById('reply-parent-id').value = '';
-                document.getElementById('reply-floor').value = '';
-                document.getElementById('reply-hint').classList.add('hidden');
-            }
-        </script>
-
+{{ $admin := and .CurrentUser (eq .CurrentUser.Role "admin") }}
+{{ $owner := and .CurrentUser (eq .CurrentUser.ID .Post.UserID) }}
+<div class="wrap layout">
+<main>
+  <article class="article">
+    <nav class="crumbs" aria-label="位置"><a href="/">竹林</a><span>›</span><a href="/t/{{ .Post.Node.Name }}">{{ .Post.Node.Name }}</a><span>›</span><span>帖子</span></nav>
+    <h1>{{ .Post.Title }}</h1>
+    <div class="byline">
+      <a href="/u/{{ .Post.User.ID }}">{{ or .Post.User.Avatar "🌱" }} {{ .Post.User.Username }}</a>
+      <span class="level">{{ (level .Post.User.Points).Name }}</span>
+      <time datetime="{{ .PublishedTime }}" title="{{ .Post.CreatedAt.Format "2006-01-02 15:04" }}">{{ timeAgo .Post.CreatedAt }}</time>
+      <span class="num">{{ .Post.Views }} 次阅读</span>
+      {{ if .PostContent }}<span>约 {{ readMinutes .Post.Content }} 分钟读完</span>{{ end }}
+      <a href="#comments">{{ len .Comments }} 条讨论</a>
+      <a class="node" href="/t/{{ .Post.Node.Name }}">{{ .Post.Node.Name }}</a>
+      {{ if $owner }}<span class="owner-tools"><a href="/p/{{ .Post.Pid }}/edit">编辑</a><button type="button" data-delete="/p/{{ .Post.Pid }}" data-confirm="确定要移除这棵竹子吗？帖子和下面的讨论都会删除，扣 10 竹笋。" data-after="/">删除</button></span>{{ end }}
     </div>
 
-    <!-- 侧边栏: col-span-4, sticky -->
-    <aside class="hidden lg:block lg:col-span-4">
-        <div class="sticky top-24 space-y-6">
-
-            <!-- Submit Button -->
-            <a href="/submit"
-                class="block bg-moss text-white w-full text-center py-2.5 rounded-md font-medium hover:opacity-90 transition shadow-sm hover:shadow">
-                发布新内容
-            </a>
-
-            {{ if .TOC }}
-            <!-- 文章目录（有目录时替换站点介绍） -->
-            {{ template "toc_sidebar" .TOC }}
-            {{ else }}
-            <!-- Site Description -->
-            <div class="bg-stone-50 rounded-lg p-5 border border-stone-100">
-                <h3 class="font-bold text-ink mb-2 text-sm">关于 ZhuLink</h3>
-                <p class="text-xs text-stone-600 leading-relaxed text-justify">
-                    一个由用户分享、推荐优质资讯的社区，依靠用户共识挑出值得一读的内容。在这里，我们推崇"白纸墨字"的阅读体验。
-                </p>
-            </div>
-            {{ end }}
-
-            <!-- 广告：侧栏 -->
-            {{ if not $.NoIndex }}{{ template "ad_unit" 250 }}{{ end }}
-
+    <div class="actions">
+      {{ with .Post.SafeURL }}<a class="btn btn-primary" href="{{ . }}" target="_blank" rel="nofollow noopener" data-no-prerender>阅读原文 <svg class="icon" aria-hidden="true"><use href="#i-external-link"/></svg><small>{{ host . }}</small></a>{{ end }}
+      <button class="btn" type="button" data-vote="post" data-id="{{ .Post.ID }}" aria-pressed="false" aria-label="投一颗竹笋"><svg class="icon" aria-hidden="true"><use href="#i-chevron-up"/></svg><span class="n num">{{ .UpvoteCount }}</span></button>
+      <button class="btn btn-quiet" type="button" data-vote="post" data-dir="down" data-id="{{ .Post.ID }}" aria-pressed="false" aria-label="踩一下（需要 10 竹笋）"><svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg><span class="n num">{{ .DownvoteCount }}</span></button>
+      <button class="btn" type="button" data-bookmark="{{ .Post.ID }}" aria-pressed="{{ if .IsBookmarked }}true{{ else }}false{{ end }}"><svg class="icon" aria-hidden="true"><use href="#i-bookmark"/></svg><span>{{ if .IsBookmarked }}已收藏{{ else }}收藏{{ end }} {{ .BookmarkCount }}</span></button>
+      <details class="share">
+        <summary class="btn btn-quiet"><svg class="icon" aria-hidden="true"><use href="#i-share-2"/></svg>分享</summary>
+        <div class="share-panel">
+          <a href="https://twitter.com/intent/tweet?text={{ .Post.Title | urlquery }}&url={{ .FullURL | urlquery }}" target="_blank" rel="noopener" data-no-prerender><b>X</b>Twitter / X</a>
+          <a href="https://www.facebook.com/sharer/sharer.php?u={{ .FullURL | urlquery }}" target="_blank" rel="noopener" data-no-prerender><b>f</b>Facebook</a>
+          <a href="https://www.linkedin.com/sharing/share-offsite/?url={{ .FullURL | urlquery }}" target="_blank" rel="noopener" data-no-prerender><b>in</b>LinkedIn</a>
+          <button type="button" data-copy data-title="{{ .Post.Title }}" data-url="{{ .FullURL }}"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg>复制标题和链接</button>
         </div>
-    </aside>
+      </details>
+      {{ if .CurrentUser }}<button class="btn btn-quiet" type="button" data-report="post" data-id="{{ .Post.ID }}"><svg class="icon" aria-hidden="true"><use href="#i-flag"/></svg>举报</button>{{ end }}
+    </div>
 
+    {{ if $admin }}
+    <div class="admin-tools">
+      <span>管理</span>
+      <button class="btn" type="button" data-admin-top="{{ .Post.Pid }}">{{ if .Post.IsTop }}取消置顶{{ else }}置顶{{ end }}</button>
+      <select data-admin-move="{{ .Post.Pid }}" aria-label="移动到其他节点"><option value="">移动到节点…</option>{{ range .Nodes }}<option value="{{ .ID }}"{{ if eq .ID $.Post.NodeID }} disabled{{ end }}>{{ .Name }}</option>{{ end }}</select>
+      <button class="btn btn-danger" type="button" data-delete="/admin/post/{{ .Post.Pid }}" data-confirm="管理员确定要彻底删除这棵竹子吗？" data-after="/">彻底删除</button>
+    </div>
+    {{ end }}
+
+    {{ if and .Post.SafeURL .Post.SEODescription }}
+    <section class="summary" aria-labelledby="sum-h">
+      <h2 id="sum-h">AI 摘要</h2>
+      <p>{{ .Post.SEODescription }}</p>
+      <small>由模型根据内容生成，帮你判断要不要点开原文。</small>
+    </section>
+    {{ end }}
+
+    {{ if .PostContent }}
+    <div class="prose article-content">{{ .PostContent }}</div>
+    {{ end }}
+  </article>
+
+  {{ if not .NoIndex }}{{ template "ad_unit" dict "H" 280 }}{{ end }}
+
+  {{ if or .HasPrev .HasNext }}
+  <nav class="prevnext" aria-label="上一篇和下一篇">
+    {{ if .HasPrev }}<a href="/p/{{ .PrevPost.Pid }}" rel="prev"><small>← 上一篇</small>{{ .PrevPost.Title }}</a>{{ else }}<span></span>{{ end }}
+    {{ if .HasNext }}<a href="/p/{{ .NextPost.Pid }}" rel="next" style="text-align:right"><small>下一篇 →</small>{{ .NextPost.Title }}</a>{{ end }}
+  </nav>
+  {{ end }}
+
+  <section id="comments">
+    <div class="section-head"><h2>讨论 <span class="num">{{ len .Comments }}</span></h2><span class="note">按发布时间排列</span></div>
+    {{ if .Comments }}
+    <ol class="comments">
+      {{ range .Comments }}{{ template "comment_item" dict "ID" .ID "Cid" .Cid "Floor" .Floor "Score" .Score "User" .User "UserID" .UserID "CreatedAt" .CreatedAt "ContentHTML" .ContentHTML "CurrentUser" $.CurrentUser "IsOP" (eq .UserID $.Post.UserID) }}{{ end }}
+    </ol>
+    {{ else }}
+    <div class="empty"><p>暂无评论，来种下第一颗种子。</p></div>
+    {{ end }}
+
+    {{ if .CurrentUser }}
+    <form class="composer" id="comment-form" action="/p/{{ .Post.Pid }}/comment" method="POST">
+      <label for="reply">参与讨论</label>
+      <input type="hidden" name="parent_id" value="">
+      <input type="hidden" name="reply_floor" value="">
+      <div class="reply-hint" hidden><span></span><button type="button" aria-label="取消回复">取消回复</button></div>
+      {{ template "markdown_editor" dict "ID" "reply" "Name" "content" "Rows" 4 "Max" 10000 "Draft" (printf "comment:%s" .Post.Pid) "Lazy" true "Placeholder" "说说你的看法，支持 Markdown，可以直接粘贴截图" }}
+      <div class="composer-bar"><button class="btn btn-primary" type="submit">发表评论</button></div>
+    </form>
+    {{ else }}
+    <div class="composer" style="text-align:center;padding:20px;border:1px solid var(--rule);border-radius:10px">
+      <p style="margin:0 0 12px">登录后参与讨论，投竹笋、收藏也需要登录。</p>
+      <a class="btn btn-primary" href="/login">登录</a> <a class="btn btn-quiet" href="/signup">注册</a>
+    </div>
+    {{ end }}
+  </section>
+
+  {{ if .RelatedPosts }}
+  <aside aria-labelledby="related-h">
+    <div class="section-head"><h2 id="related-h">延伸阅读</h2><span class="note">按内容相似度推荐</span></div>
+    <ul class="related">
+      {{ range .RelatedPosts }}
+      <li><a href="/p/{{ .Pid }}" data-title>{{ .Title }}{{ if .SEODescription }}<span style="margin-top:2px">{{ .SEODescription }}</span>{{ end }}<span class="num">{{ .Views }} 阅读 · <time datetime="{{ .CreatedAt.Format "2006-01-02" }}">{{ .CreatedAt.Format "2006-01-02" }}</time></span></a></li>
+      {{ end }}
+    </ul>
+  </aside>
+  {{ end }}
+</main>
+{{ template "rail" dict "Ads" (not .NoIndex) "TOC" .TOC }}
 </div>
 
 {{ if .TOC }}{{ template "toc_mobile" .TOC }}{{ end }}
 
-
-
-
-<style>
-    /* CSS 渲染优化：屏幕外的评论项不渲染 */
-    .divide-y>article,
-    .divide-y>div[id^="comment-"] {
-        content-visibility: auto;
-        contain-intrinsic-size: 0 120px;
-        /* 预估评论高度 */
-    }
-
-    /* 图片放大查看器样式 */
-    #image-viewer {
-        display: none;
-        position: fixed;
-        top: 0;
-        left: 0;
-        width: 100%;
-        height: 100%;
-        background: rgba(0, 0, 0, 0.9);
-        z-index: 9999;
-        cursor: pointer;
-        animation: fadeIn 0.2s ease;
-    }
-
-    #image-viewer.show {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-    }
-
-    #image-viewer img {
-        max-width: 90%;
-        max-height: 90vh;
-        object-fit: contain;
-        animation: zoomIn 0.2s ease;
-    }
-
-    @keyframes fadeIn {
-        from {
-            opacity: 0;
-        }
-
-        to {
-            opacity: 1;
-        }
-    }
-
-    @keyframes zoomIn {
-        from {
-            transform: scale(0.9);
-            opacity: 0;
-        }
-
-        to {
-            transform: scale(1);
-            opacity: 1;
-        }
-    }
-
-    /* 文章内图片添加点击提示 */
-    .article-content img {
-        cursor: zoom-in;
-        transition: opacity 0.2s;
-    }
-
-    .article-content img:hover {
-        opacity: 0.9;
-    }
-
-    /* 响应式视频容器 */
-    .video-container {
-        position: relative;
-        padding-bottom: 56.25%;
-        /* 16:9 比例 */
-        height: 0;
-        overflow: hidden;
-        margin: 1.5rem 0;
-        border-radius: 0.5rem;
-        background: #f5f5f5;
-    }
-
-    .video-container iframe {
-        position: absolute;
-        top: 0;
-        left: 0;
-        width: 100%;
-        height: 100%;
-        border: 0;
-    }
-</style>
-
-<!-- 图片放大查看器 -->
-<div id="image-viewer">
-    <img alt="">
-</div>
-
-<script>
-    // 图片放大功能
-    (function () {
-        const viewer = document.getElementById('image-viewer');
-        const viewerImg = viewer.querySelector('img');
-        const articleContent = document.querySelector('.article-content');
-
-        if (!articleContent) return;
-
-        // 为所有文章图片添加点击事件
-        articleContent.querySelectorAll('img').forEach(img => {
-            img.addEventListener('click', function (e) {
-                e.stopPropagation();
-                viewerImg.src = this.src;
-                viewerImg.alt = this.alt;
-                viewer.classList.add('show');
-                document.body.style.overflow = 'hidden'; // 防止背景滚动
-            });
-        });
-
-        // 点击遮罩层关闭
-        viewer.addEventListener('click', function () {
-            viewer.classList.remove('show');
-            document.body.style.overflow = '';
-        });
-
-        // ESC键关闭
-        document.addEventListener('keydown', function (e) {
-            if (e.key === 'Escape' && viewer.classList.contains('show')) {
-                viewer.classList.remove('show');
-                document.body.style.overflow = '';
-            }
-        });
-    })();
-</script>
-
+{{ if .CurrentUser }}
+<dialog id="report-dialog" aria-labelledby="report-h">
+  <form class="dialog-body" method="dialog">
+    <h2 id="report-h">举报</h2>
+    <label for="report-reason" class="note">说说哪里有问题，管理员会收到通知（最多 200 字）</label>
+    <textarea id="report-reason" rows="3" maxlength="200" required></textarea>
+    <div class="dialog-actions"><button class="btn btn-quiet" type="submit" value="cancel" formnovalidate>取消</button><button class="btn btn-primary" type="submit" value="ok">提交举报</button></div>
+  </form>
+</dialog>
+{{ end }}
+<dialog class="viewer" id="viewer" aria-label="查看图片"><img alt=""></dialog>
 {{ end }}

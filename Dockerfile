@@ -1,24 +1,7 @@
 # 多阶段构建 Dockerfile - 生产优化版本
 
 # ============================================
-# 阶段 1: 构建前端资源 (Tailwind CSS)
-# ============================================
-FROM node:20-alpine AS css-builder
-
-WORKDIR /build
-
-# 只复制必要的前端构建文件
-COPY package*.json ./
-COPY tailwind.config.js ./
-COPY web/assets ./web/assets
-COPY web/templates ./web/templates
-
-# 安装依赖并构建压缩后的 CSS
-RUN npm install && \
-    npx tailwindcss -i ./web/assets/input.css -o ./web/static/css/style.css --minify
-
-# ============================================
-# 阶段 2: 构建 Go 应用
+# 阶段 1: 构建 Go 应用
 # ============================================
 FROM golang:1.25-alpine AS go-builder
 
@@ -41,7 +24,7 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
     -o zhulink ./cmd/server
 
 # ============================================
-# 阶段 3: 最终运行镜像
+# 阶段 2: 最终运行镜像
 # ============================================
 FROM alpine:latest
 
@@ -55,11 +38,8 @@ WORKDIR /app
 # 从构建阶段复制编译好的二进制文件
 COPY --from=go-builder /build/zhulink .
 
-# 复制静态资源（img、js、robots.txt、ads.txt 等）
+# 复制静态资源（css、img、js、robots.txt、ads.txt 等）；样式表由模板直接内联进页面
 COPY web/static ./web/static
-
-# 从 CSS 构建阶段复制编译后的 CSS（覆盖上面复制的原始 CSS）
-COPY --from=css-builder /build/web/static/css ./web/static/css
 
 # 复制模板文件
 COPY web/templates ./web/templates

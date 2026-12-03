@@ -7,7 +7,7 @@ zhulink
 *.so
 *.dylib
 bin/
-
+.claude/
 # IDEs
 .vscode/
 .idea/
@@ -43,3 +43,12 @@ dist/
 # Temporary/Cache
 tmp/
 .air/
+
+# 前端改版前的模板备份（本地对比用，原始版本见 git tag before-frontend-redesign）
+/backup/
+
+# 前端改版的静态示例站（本地预览用）
+/prototype/
+
+# 只有生成图标的 lucide 一个开发依赖，锁文件不入库
+/package-lock.json

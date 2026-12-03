@@ -1,0 +1,29 @@
+{{/* 电脑端右侧栏（手机端排在正文后面）。用法：{{ template "rail" dict "Ads" true "Node" "技术" "TOC" .TOC }}
+     最后一块 .rail-pin 随页面固定：有文章目录时是"目录 + 广告"（电脑端其余栏目让位），否则是"节点 + 广告"。
+     固定块放在最后，滚动时不会有栏目从它底下穿过去（见 base.css） */}}
+{{ define "rail" }}
+<aside class="rail" aria-label="侧栏">
+  <a class="btn btn-primary desktop-only" href="/submit">发布新内容</a>
+  {{ if .TOC }}
+  <div class="rail-pin">{{ template "toc_rail" .TOC }}{{ if .Ads }}{{ template "rail_ad" }}{{ end }}</div>
+  {{ template "rail_week" }}
+  {{ template "rail_nodes" .Node }}
+  {{ else }}
+  {{ template "rail_week" }}
+  <section class="desktop-only"><h2>关于竹林</h2><p class="about">不用算法推荐。每篇帖子的位置只取决于大家投出的竹笋、收藏和讨论，以及发布了多久。<a class="more" href="/about">了解规则 →</a></p></section>
+  <div class="rail-pin">{{ template "rail_nodes" .Node }}{{ if .Ads }}{{ template "rail_ad" }}{{ end }}</div>
+  {{ end }}
+</aside>
+{{ end }}
+
+{{ define "rail_week" }}{{ $w := weekTop }}{{ if $w.Posts }}
+  <section><h2>上周热门 · {{ $w.Label }}</h2>
+    <ol>{{ range $i, $p := $w.Posts }}<li class="rank"><b>{{ add $i 1 }}</b><a href="/p/{{ $p.Pid }}">{{ $p.Title }}</a></li>{{ end }}</ol>
+    <p style="margin:10px 0 0"><a class="more" href="/top/{{ $w.Slug }}">完整周榜 →</a></p>
+  </section>{{ end }}{{ end }}
+
+{{/* 参数是当前节点名，用来高亮 */}}
+{{ define "rail_nodes" }}{{ $active := . }}<section><h2>节点</h2><div class="nodes">{{ range allNodes }}<a href="/t/{{ .Name }}"{{ if eq .Name $active }} aria-current="page"{{ end }} title="{{ .Description }}">{{ .Name }}</a>{{ end }}</div></section>{{ end }}
+
+{{/* 侧栏广告限定矩形尺寸，免得窄栏里出 300×600 竖幅，把随页面固定的这一块撑出屏幕 */}}
+{{ define "rail_ad" }}{{ template "ad_unit" dict "H" 250 "Class" "ad-rail" "Format" "rectangle" }}{{ end }}

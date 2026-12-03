@@ -4,8 +4,25 @@
     {
       "name": "server",
       "runtimeExecutable": "go",
-      "runtimeArgs": ["run", "cmd/server/main.go"],
+      "runtimeArgs": [
+        "run",
+        "./cmd/server"
+      ],
       "port": 32919
+    },
+    {
+      "name": "prototype",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "-m",
+        "http.server",
+        "8090",
+        "--bind",
+        "127.0.0.1",
+        "--directory",
+        "prototype/site"
+      ],
+      "port": 8090
     }
   ]
 }

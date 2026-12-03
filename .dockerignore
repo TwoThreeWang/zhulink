@@ -38,3 +38,6 @@ deploy.sh
 *.swo
 *~
 .DS_Store
+
+backup
+prototype

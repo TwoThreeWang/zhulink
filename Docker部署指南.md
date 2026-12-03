@@ -86,18 +86,13 @@ make dev
 
 ### 多阶段构建流程
 
-1. **阶段 1 - CSS 构建** (`node:20-alpine`):
-   - 安装 Tailwind CSS
-   - 编译并压缩 CSS 文件
-   - 输出: `web/static/css/style.css` (约 39KB)
-
-2. **阶段 2 - Go 编译** (`golang:1.25-alpine`):
+1. **阶段 1 - Go 编译** (`golang:1.25-alpine`):
    - 下载 Go 依赖
    - 编译静态链接的二进制文件
    - 使用 `-ldflags="-s -w"` 优化体积
    - 输出: `zhulink` (约 20-25MB)
 
-3. **阶段 3 - 运行镜像** (`alpine:latest`):
+2. **阶段 2 - 运行镜像** (`alpine:latest`):
    - 仅包含必要的运行时文件
    - 非 root 用户运行
    - 最终镜像大小: < 30MB

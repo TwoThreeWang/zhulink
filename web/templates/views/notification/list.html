@@ -1,101 +1,29 @@
 {{ template "base.html" . }}
+{{ define "page_css" }}{{ css "account" }}{{ end }}
 
 {{ define "content" }}
-<!-- Dashboard 消息中心 - 紧凑、去框化设计 -->
-
-<div class="max-w-5xl mx-auto py-8">
-    <div class="flex flex-col md:flex-row gap-8 md:gap-12">
-        <!-- 侧边栏 -->
-        <aside class="md:w-48 flex-shrink-0">
-            {{ template "dashboard_sidebar.html" dict "Active" "notifications" "UnreadCount" 0 "CurrentUser"
-            .CurrentUser }}
-        </aside>
-
-        <!-- 主内容区 -->
-        <div class="flex-grow min-w-0">
-            <div class="flex items-center justify-between mb-6 pl-1">
-                <h1 class="text-xl font-bold text-ink">消息中心</h1>
-                {{ if .Notifications }}
-                <form action="/notifications/read-all" method="post">
-                    <button type="submit"
-                        class="text-xs text-stone-400 hover:text-moss transition-colors flex items-center gap-1.5">
-                        <svg class="icon w-3.5 h-3.5" aria-hidden="true"><use href="#i-check-check"/></svg>
-                        全部已读
-                    </button>
-                </form>
-                {{ end }}
-            </div>
-
-            {{ if .Notifications }}
-            <div class="space-y-4">
-                {{ range .Notifications }}
-                <div id="notification-{{ .ID }}"
-                    class="relative pl-4 border-l-2 {{ if .IsRead }}border-stone-100 opacity-60{{ else }}border-moss bg-moss/5{{ end }} rounded-r py-3 px-3 transition-all hover:bg-stone-50 group"
-                    {{ if not .IsRead }} hx-post="/notifications/{{ .ID }}/read" hx-swap="none" hx-trigger="click once"
-                    hx-on::after-request="this.classList.remove('border-moss', 'bg-moss/5'); this.classList.add('border-stone-100', 'opacity-60'); const btn = this.querySelector('.mark-read-btn'); if(btn) btn.remove();"
-                    {{ end }}>
-                    <div class="flex items-start justify-between gap-4">
-                        <div class="flex-grow min-w-0">
-                            <div class="text-sm text-stone-600 mb-1.5 leading-relaxed">
-                                {{ if .Actor }}
-                                <a href="/u/{{ .Actor.ID }}"
-                                    class="font-medium text-ink hover:text-moss transition-colors">{{ .Actor.Username
-                                    }}</a>
-                                {{ else }}
-                                <span class="text-red-500 font-bold">系统</span>
-                                {{ end }}
-                                <span class="text-stone-600 mx-1">{{ .Reason | safeNotificationHTML }}</span>
-                            </div>
-
-                            <div class="mt-2 text-xs text-stone-300 flex items-center gap-2">
-                                {{ timeAgo .CreatedAt }}
-                            </div>
-                        </div>
-
-                        <!-- 操作按钮 -->
-                        <div class="flex-shrink-0 flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity"
-                            onclick="event.stopPropagation()">
-                            {{ if not .IsRead }}
-                            <button hx-post="/notifications/{{ .ID }}/read" hx-swap="none"
-                                hx-on::after-request="const item = this.closest('[id^=notification-]'); item.classList.remove('border-moss', 'bg-moss/5'); item.classList.add('border-stone-100', 'opacity-60'); this.remove()"
-                                class="mark-read-btn p-1.5 text-green-800 hover:bg-moss/10 rounded transition-colors"
-                                title="标记为已读">
-                                <svg class="icon w-4 h-4" aria-hidden="true"><use href="#i-check"/></svg>
-                            </button>
-                            {{ end }}
-                            <button hx-delete="/notifications/{{ .ID }}" hx-target="#notification-{{ .ID }}"
-                                hx-swap="outerHTML"
-                                class="p-1.5 text-stone-400 hover:text-red-500 hover:bg-red-50 rounded transition-colors"
-                                title="删除">
-                                <svg class="icon w-4 h-4" aria-hidden="true"><use href="#i-trash-2"/></svg>
-                            </button>
-                        </div>
-                    </div>
-                </div>
-                {{ end }}
-            </div>
-
-            {{ else }}
-            <!-- 禅意空状态 -->
-            <div class="py-12 text-center">
-                <div class="inline-flex items-center justify-center w-12 h-12 rounded-full bg-stone-50 mb-3">
-                    <svg class="icon w-6 h-6 text-stone-300" aria-hidden="true"><use href="#i-bell-off"/></svg>
-                </div>
-                <p class="text-stone-400 text-sm font-medium">空山不见人，但闻人语响</p>
-                <p class="text-xs text-stone-300 mt-1">暂无未读消息</p>
-            </div>
-            {{ end }}
-        </div>
-    </div>
+<div class="wrap account-layout">
+{{ template "acc_nav" dict "Active" "notifications" "User" .CurrentUser "Unread" .UnreadCount }}
+<main class="account">
+  <div class="page-title"><h1>消息</h1>
+    {{ if .Notifications }}<form action="/notifications/read-all" method="post"><button class="btn btn-quiet" type="submit"><svg class="icon" aria-hidden="true"><use href="#i-check-check"/></svg>全部标为已读</button></form>{{ end }}
+  </div>
+  {{ if .Notifications }}
+  <ol class="notes" style="margin-top:12px">
+    {{ range .Notifications }}
+    <li class="{{ if not .IsRead }}unread{{ end }}" data-note-id="{{ .ID }}">
+      {{ if .ActorID }}<a class="avatar-circle" href="/u/{{ .Actor.ID }}" aria-hidden="true" tabindex="-1" style="text-decoration:none">{{ or .Actor.Avatar "🌱" }}</a>{{ else }}<span class="sys-icon" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg></span>{{ end }}
+      <div>
+        <p>{{ if .ActorID }}<a href="/u/{{ .Actor.ID }}">{{ .Actor.Username }}</a>{{ else }}<strong>系统</strong>{{ end }} {{ .Reason | safeNotificationHTML }}</p>
+        <div class="meta"><time datetime="{{ .CreatedAt.Format "2006-01-02T15:04:05Z07:00" }}">{{ timeAgo .CreatedAt }}</time><button class="btn-quiet" type="button" data-note-delete style="all:unset;cursor:pointer;color:var(--ink-3)">删除</button></div>
+      </div>
+    </li>
+    {{ end }}
+  </ol>
+  <p class="note" style="margin-top:16px">点一下未读消息就会标为已读。评论提醒不再逐条发邮件，每天晚上汇总成一封，可以在<a href="/dashboard/settings#notify">设置</a>里关掉。</p>
+  {{ else }}
+  <div class="empty"><svg class="icon" aria-hidden="true"><use href="#i-bell-off"/></svg><p class="poem">空山不见人，但闻人语响</p><p>暂无消息</p></div>
+  {{ end }}
+</main>
 </div>
-
-<style>
-    /* CSS 渲染优化：屏幕外的通知项不渲染 */
-    .space-y-4>div[id^="notification-"] {
-        content-visibility: auto;
-        contain-intrinsic-size: 0 100px;
-        /* 预估通知高度 */
-    }
-</style>
-
 {{ end }}

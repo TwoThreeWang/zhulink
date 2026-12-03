@@ -1,41 +1,18 @@
+{{/* 一条评论。楼层号可点（复制链接定位）；作者能删自己的评论，管理员能删任何评论（会扣作者竹笋并通知）。
+     删除是软删除：内容换成占位文字，楼层保留 */}}
 {{ define "comment_item" }}
-<div id="comment-{{ .ID }}" class="py-4 border-b border-stone-100 last:border-b-0 scroll-mt-24">
-    <!-- 顶部行：头像 用户名 时间 + 楼层号 -->
-    <div class="flex justify-between items-start mb-1">
-        <div class="flex items-center gap-2">
-            <a href="/u/{{ .User.ID }}" class="text-lg" title="{{ .User.Username }}">{{ .User.Avatar }}</a>
-            <div class="text-sm">
-                <a href="/u/{{ .User.ID }}" class="font-medium text-ink hover:text-moss transition-colors">{{
-                    .User.Username }}</a>
-                <span class="text-stone-400 ml-1">· {{ timeAgo .CreatedAt }}</span>
-            </div>
-        </div>
-        <span class="text-stone-400 text-sm font-mono">#{{ .Floor }}</span>
+<li class="comment" id="comment-{{ .ID }}" data-remove-on-delete>
+  <a class="avatar-circle" href="/u/{{ .User.ID }}" aria-hidden="true" tabindex="-1" style="text-decoration:none">{{ or .User.Avatar "🌱" }}</a>
+  <div>
+    <div class="c-head"><strong><a href="/u/{{ .User.ID }}">{{ .User.Username }}</a></strong>{{ if .IsOP }} <span class="op">楼主</span>{{ end }}<time datetime="{{ .CreatedAt.Format "2006-01-02T15:04:05Z07:00" }}" title="{{ .CreatedAt.Format "2006-01-02 15:04" }}">{{ timeAgo .CreatedAt }}</time><a class="floor" href="#comment-{{ .ID }}">#{{ .Floor }}</a></div>
+    <div class="c-body prose">{{ .ContentHTML }}</div>
+    <div class="c-actions">
+      <button type="button" data-vote="comment" data-id="{{ .ID }}" aria-pressed="false" aria-label="给这条评论投竹笋"><svg class="icon" aria-hidden="true"><use href="#i-chevron-up"/></svg><span class="n num">{{ .Score }}</span></button>
+      <button type="button" data-reply="{{ .ID }}|{{ .Floor }}|{{ .User.Username }}"><svg class="icon" aria-hidden="true"><use href="#i-reply"/></svg>回复</button>
+      {{ if .CurrentUser }}<button type="button" data-report="comment" data-id="{{ .ID }}"><svg class="icon" aria-hidden="true"><use href="#i-flag"/></svg>举报</button>{{ end }}
+      {{ if and .CurrentUser (eq .CurrentUser.ID .UserID) }}<button type="button" data-delete="/comment/{{ .Cid }}" data-confirm="确定要删除这条评论吗？删除后扣 3 竹笋。">删除</button>{{ end }}
+      {{ if and .CurrentUser (eq .CurrentUser.Role "admin") }}<button type="button" data-delete="/admin/comment/{{ .Cid }}" data-confirm="管理员确定要删除这条评论吗？将扣除作者竹笋并发送通知。" data-placeholder="该评论已被管理员删除。" style="color:var(--amber)">管理员删除</button>{{ end }}
     </div>
-
-    <!-- 操作行 -->
-    <div class="text-xs text-stone-400 mb-2 ml-8 flex gap-3">
-        <button type="button" onclick="setReply({{ .ID }}, {{ .Floor }}, '{{ .User.Username }}')"
-            class="hover:text-moss transition-colors cursor-pointer">回复</button>
-        <a href="#comment-{{ .ID }}" class="hover:text-moss transition-colors">链接</a>
-        {{ if and $.CurrentUser (eq $.CurrentUser.ID .UserID) }}
-        <button type="button" hx-delete="/comment/{{ .Cid }}" hx-confirm="确定要删除这条评论吗？" hx-target="#comment-{{ .ID }}"
-            hx-swap="outerHTML" class="hover:text-red-500 transition-colors cursor-pointer">删除</button>
-        {{ end }}
-        {{ if and $.CurrentUser (eq $.CurrentUser.Role "admin") }}
-        <button type="button" hx-delete="/admin/comment/{{ .Cid }}" hx-confirm="管理员确定要删除这条评论吗？将扣除作者积分并发送通知。"
-            hx-target="#comment-{{ .ID }}" hx-swap="outerHTML"
-            class="hover:text-orange-500 transition-colors cursor-pointer font-medium">🛡️ 管理员删除</button>
-        {{ end }}
-    </div>
-
-    <!-- 内容 -->
-    <div
-        class="ml-8 prose prose-sm prose-stone max-w-none
-                prose-a:text-moss prose-a:no-underline hover:prose-a:underline
-                prose-code:text-moss-dark prose-code:bg-stone-100 prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded
-                prose-pre:bg-neutral-800 prose-pre:text-neutral-200 prose-pre:shadow-lg prose-pre:border prose-pre:border-neutral-700">
-        {{ .ContentHTML }}
-    </div>
-</div>
+  </div>
+</li>
 {{ end }}

@@ -314,6 +314,9 @@ func loadTemplates(templatesDir string) multitemplate.Renderer {
 			return url.QueryEscape(s)
 		},
 	}
+	for k, v := range extraTemplateFuncs() {
+		funcMap[k] = v
+	}
 
 	// Manual registration to ensure keys match handler expectation
 	r.AddFromFilesFuncs("auth/login.html", funcMap, assemble(templatesDir+"/views/auth/login.html")...)
@@ -337,6 +340,11 @@ func loadTemplates(templatesDir string) multitemplate.Renderer {
 	r.AddFromFilesFuncs("admin/reports.html", funcMap, assemble(templatesDir+"/views/admin/reports.html")...)
 	r.AddFromFilesFuncs("admin/users.html", funcMap, assemble(templatesDir+"/views/admin/users.html")...)
 	r.AddFromFilesFuncs("admin/restore_confirm.html", funcMap, assemble(templatesDir+"/views/admin/restore_confirm.html")...)
+	r.AddFromFilesFuncs("story/weekly.html", funcMap, assemble(templatesDir+"/views/story/weekly.html")...)
+	r.AddFromFilesFuncs("story/archive.html", funcMap, assemble(templatesDir+"/views/story/archive.html")...)
+	r.AddFromFilesFuncs("dashboard/bookmarks.html", funcMap, assemble(templatesDir+"/views/dashboard/bookmarks.html")...)
+	r.AddFromFilesFuncs("static/about.html", funcMap, assemble(templatesDir+"/views/static/about.html")...)
+	r.AddFromFilesFuncs("static/privacy.html", funcMap, assemble(templatesDir+"/views/static/privacy.html")...)
 
 	return r
 }

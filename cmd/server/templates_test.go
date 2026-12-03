@@ -53,7 +53,7 @@ func TestTemplatesRenderAndFilterDangerousURL(t *testing.T) {
 		if strings.Contains(html, "window.open('") {
 			t.Errorf("%s 仍把链接直接拼进 window.open 的字符串参数", name)
 		}
-		if !strings.Contains(html, `data-ext-url="https://example.com/a?b=1&amp;c=2"`) {
+		if !strings.Contains(html, `class="src" href="https://example.com/a?b=1&amp;c=2"`) {
 			t.Errorf("%s 没有输出正常的外链", name)
 		}
 		if !strings.Contains(html, `href="/p/aaaaaaaa"`) {
@@ -130,11 +130,11 @@ func TestDetailJSONLDAndAds(t *testing.T) {
 		t.Fatalf("面包屑 JSON-LD 不是合法 JSON: %v", err)
 	}
 
-	if !strings.Contains(page, "adsbygoogle.js") || !strings.Contains(page, `class="ad-unit"`) {
-		t.Error("正常帖子应加载广告")
+	if !strings.Contains(page, "data-ad-client=") || !strings.Contains(page, `class="ad-ins"`) {
+		t.Error("正常帖子应声明广告并输出广告位")
 	}
-	if p := render(true); strings.Contains(p, "adsbygoogle") || strings.Contains(p, `class="ad-unit"`) {
-		t.Error("noindex 帖子不应加载广告脚本或广告位")
+	if p := render(true); strings.Contains(p, "data-ad-client") || strings.Contains(p, "ad-ins") || !strings.Contains(p, `content="noindex,follow"`) {
+		t.Error("noindex 帖子要声明 noindex，且不加载广告")
 	}
 }
 

@@ -1,0 +1,19 @@
+/* ---------- 登录注册 ---------- */
+.auth { min-height: calc(100dvh - 57px); display: grid; place-items: start center; padding-block: 48px 64px; }
+.auth-card { width: min(100%, 25rem); display: grid; gap: 18px; }
+.auth-card h1 { margin: 0; font-size: 24px; }
+.auth-card > p { margin: -10px 0 0; color: var(--ink-2); }
+.auth-card form { display: grid; gap: 16px; }
+.auth-card .btn { width: 100%; padding-block: 12px; }
+.or { display: flex; align-items: center; gap: 12px; color: var(--ink-3); font-size: 13px; }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
+.btn-google { gap: 10px; }
+.btn-google svg { width: 18px; height: 18px; }
+.auth-foot { text-align: center; font-size: 14px; color: var(--ink-2); }
+.auth-foot a { color: var(--moss-ink); font-weight: 600; text-decoration: none; }
+.pow { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-3); }
+.pow i { width: 8px; height: 8px; border-radius: 50%; background: var(--amber); flex: none; }
+.pow.done i { background: var(--moss); }
+.otp { font: 600 26px/1 var(--mono) !important; letter-spacing: .5em; text-align: center; padding: 14px 12px !important; }
+.trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+

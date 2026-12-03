@@ -119,6 +119,7 @@ func (h *StoryHandler) ListTop(c *gin.Context) {
 		"Description": "汇聚 ZhuLink 社区近期热度最高的科技资讯与深度讨论。依靠用户“竹笋”共识筛选，拒绝算法推荐，只看最有价值的内容。",
 		"Keywords":    "ZhuLink, 竹林, 技术社区, 热门文章, 高质量内容, 去算法, Go语言, 独立开发, 深度阅读",
 		"FullURL":     pageURL("/", page),
+		"PagePath":    "/",
 	})
 }
 
@@ -135,6 +136,7 @@ func (h *StoryHandler) ListNew(c *gin.Context) {
 		"Description": "实时追踪 ZhuLink 社区的最新动态。第一时间获取社区分享的科技新闻、独立开发者的新作展示以及新鲜的技术问答。",
 		"Keywords":    "ZhuLink, 竹林, 最新文章, 技术分享, 社区动态, 最新资讯, 科技新闻, 实时动态",
 		"FullURL":     pageURL("/new", page),
+		"PagePath":    "/new",
 	})
 }
 
@@ -164,6 +166,7 @@ func (h *StoryHandler) ListByNode(c *gin.Context) {
 		"Description": description,
 		"Keywords":    fmt.Sprintf("ZhuLink, 竹林, %s, 技术分享", node.Name),
 		"FullURL":     pageURL("/t/"+url.PathEscape(node.Name), page),
+		"PagePath":    "/t/" + url.PathEscape(node.Name),
 	})
 }
 

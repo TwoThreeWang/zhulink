@@ -54,8 +54,8 @@
 - **JSON-LD**: 结构化数据支持
 
 ### 🎨 用户体验
-- **HTMX 交互**: 无刷新页面更新,提升交互体验
-- **Alpine.js**: 轻量级前端逻辑处理
+- **零框架前端**: 服务端渲染 + 一个小的原生脚本，不开 JS 也能读、能提交
+- **Markdown 编辑器**: 粘贴/拖入图片上传、全屏左右对照预览、草稿自动保存
 - **响应式设计**: 适配各种屏幕尺寸
 - **竹林主题**: 精心设计的绿色护眼配色
 
@@ -71,9 +71,8 @@
 
 ### 前端
 - **模板引擎**: Go Templates (SSR)
-- **交互**: HTMX
-- **脚本**: Alpine.js
-- **样式**: Tailwind CSS
+- **脚本**: 原生 JavaScript（`web/static/js/app.js`，编辑器 `editor.js` 按需加载）
+- **样式**: 手写 CSS（`web/static/css/*.css`），由模板按页面类型直接内联
 
 ### 工具库
 - **Markdown**: goldmark (解析) + bluemonday (XSS 过滤)
@@ -90,7 +89,7 @@
 ### 前置要求
 - Go 1.21+
 - PostgreSQL
-- Node.js & npm (用于构建 Tailwind CSS)
+- Node.js & npm（可选，只在重新生成图标时需要）
 
 ### 1. 克隆项目
 ```bash
@@ -142,8 +141,8 @@ SMTP_FROM="no-reply@yourdomain.com"
 # Go 依赖
 go mod tidy
 
-# 前端构建工具
-npm install -D tailwindcss
+# 图标生成工具（可选，只在模板里新增图标后运行 make icons 时需要）
+npm install
 
 # 安装 Air (可选,用于热重载)
 go install github.com/air-verse/air@latest
@@ -155,9 +154,7 @@ go install github.com/air-verse/air@latest
 make dev
 ```
 
-这会同时启动:
-- Air (后端热重载)
-- Tailwind CSS (监听模式)
+这会启动 Air（后端热重载）。样式在 `web/static/css/` 下直接编辑，重启服务后生效。
 
 访问: `http://localhost:32919`
 
@@ -276,14 +273,12 @@ zhulink/
 │       ├── markdown.go   # Markdown 渲染
 │       └── ...
 ├── web/
-│   ├── assets/           # 源文件
-│   │   └── input.css     # Tailwind 输入文件
 │   ├── static/           # 静态资源
-│   │   ├── css/          # 编译后的 CSS
+│   │   ├── css/          # 样式表（按页面类型拆分，模板内联）
+│   │   ├── js/           # app.js、editor.js、pow.js
 │   │   └── ...
 │   └── templates/        # HTML 模板
 │       ├── layouts/      # 布局模板
-│       ├── includes/     # 公共组件
 │       ├── components/   # 可复用组件
 │       └── views/        # 页面视图
 │           ├── auth/     # 登录/注册
@@ -294,7 +289,6 @@ zhulink/
 │           └── ...
 ├── .env.example          # 环境变量示例
 ├── .air.toml             # Air 配置
-├── tailwind.config.js    # Tailwind 配置
 ├── Makefile              # 构建脚本
 └── go.mod                # Go 模块定义
 ```
@@ -302,17 +296,14 @@ zhulink/
 ## 🔧 Make 命令
 
 ```bash
-# 开发模式 (热重载 + CSS 监听)
+# 开发模式 (热重载)
 make dev
 
-# 生产构建 (Go 二进制 + 压缩 CSS)
+# 生产构建 (Go 二进制)
 make build
 
-# 仅编译 CSS (开发模式,监听)
-make css-watch
-
-# 仅编译 CSS (生产模式,压缩)
-make css-build
+# 模板里新增图标后重新生成图标 sprite
+make icons
 
 # 安装开发工具
 make setup
