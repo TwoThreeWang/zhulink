@@ -138,3 +138,26 @@ func TestFirstBlocks(t *testing.T) {
 		t.Error("空内容应返回空串")
 	}
 }
+
+func TestFirstImageSrcSkipsCodeAndExampleHosts(t *testing.T) {
+	src := "教程：\n\n```markdown\n![示例](https://cdn.real/in-code.png)\n```\n\n行内 `![x](https://cdn.real/inline.png)`\n\n" +
+		"![占位](https://example.com/image.jpg)\n\n![封面](https://i.imgur.com/real.png)\n"
+	out, _ := RenderArticle(src)
+	if got := FirstImageSrc(out); got != "https://i.imgur.com/real.png" {
+		t.Fatalf("FirstImageSrc = %q，期望跳过代码块和 example.com", got)
+	}
+	if got := FirstImageSrc(RenderMarkdown("纯文字")); got != "" {
+		t.Fatalf("无图时应返回空串，得到 %q", got)
+	}
+}
+
+func TestArticleFirstImageNotLazy(t *testing.T) {
+	out, _ := RenderArticle("![a](https://a.example/1.png)\n\n![b](https://a.example/2.png)\n")
+	html := string(out)
+	if strings.Count(html, `loading="lazy"`) != 1 || strings.Index(html, `loading="lazy"`) < strings.Index(html, "2.png") {
+		t.Fatalf("正文应只有第二张图懒加载: %s", html)
+	}
+	if c := string(RenderMarkdown("![a](https://a.example/1.png)")); !strings.Contains(c, `loading="lazy"`) {
+		t.Fatalf("评论里的图仍应懒加载: %s", c)
+	}
+}

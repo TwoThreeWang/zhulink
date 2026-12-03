@@ -5,6 +5,7 @@ import (
 	"time"
 	"zhulink/internal/handlers"
 	"zhulink/internal/middleware"
+	"zhulink/internal/services"
 
 	"github.com/gin-gonic/gin"
 )
@@ -35,7 +36,11 @@ func RegisterRoutes(r *gin.Engine) {
 	r.GET("/feed.xml", seoHandler.RSSFeed)           // RSS feed (旧路径,保持兼容)
 	r.GET("/feed", seoHandler.RSSFeed)               // RSS feed (新路径)
 	r.StaticFile("/ads.txt", "./web/static/ads.txt") // Google AdSense 验证
-	r.GET("/:key.txt", seoHandler.IndexNowKeyFile)   // IndexNow 验证文件 (格式: {apiKey}.txt)
+	// IndexNow 验证文件 {apiKey}.txt：只精确注册配置的这一个地址。
+	// 不能用通配的 /:key.txt，它会吞掉 /favicon.ico 等所有单层路径，让它们返回纯文本而不是 404 页
+	if key := services.GetIndexNowService().GetKey(); key != "" {
+		r.GET("/"+key+".txt", seoHandler.IndexNowKeyFile)
+	}
 
 	// 公共路由 (Public Routes)
 	r.GET("/", storyHandler.ListTop)                                             // 首页 - 热门文章

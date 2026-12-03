@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"zhulink/internal/middleware"
 	"zhulink/internal/router"
@@ -60,5 +61,17 @@ func TestStateChangingRoutesAreNotGET(t *testing.T) {
 	w := do(http.MethodGet, "/no-such-page")
 	if w.Code != http.StatusNotFound || w.Header().Get("X-Content-Type-Options") != "nosniff" || w.Header().Get("X-Frame-Options") != "SAMEORIGIN" {
 		t.Errorf("404 页缺少安全头: %d %v", w.Code, w.Header())
+	}
+}
+
+// 单层路径（/favicon.ico、/llms.txt 等）不能被 IndexNow 验证文件路由吞掉，要走正常的 HTML 404 页
+func TestSingleSegmentPathsUseNotFoundPage(t *testing.T) {
+	r := newTestEngine()
+	for _, path := range []string{"/favicon.ico", "/llms.txt", "/anything.txt"} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Code != http.StatusNotFound || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") {
+			t.Errorf("GET %s = %d %s，期望 HTML 404 页", path, w.Code, w.Header().Get("Content-Type"))
+		}
 	}
 }

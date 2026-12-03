@@ -57,7 +57,7 @@ func RenderMarkdown(source string) template.HTML {
 	if err := snippetMD.Convert([]byte(source), &buf); err != nil {
 		return template.HTML(template.HTMLEscapeString(source)) // Fallback
 	}
-	return sanitizeAndEnhance(buf.Bytes())
+	return sanitizeAndEnhance(buf.Bytes(), false)
 }
 
 // TOCItem 文章目录中的一项
@@ -80,11 +80,12 @@ func RenderArticle(source string) (template.HTML, []TOCItem) {
 	if err := articleMD.Renderer().Render(&buf, src, doc); err != nil {
 		return template.HTML(template.HTMLEscapeString(source)), nil
 	}
-	return sanitizeAndEnhance(buf.Bytes()), extractTOC(doc, src)
+	return sanitizeAndEnhance(buf.Bytes(), true), extractTOC(doc, src)
 }
 
-func sanitizeAndEnhance(raw []byte) template.HTML {
-	return EnhanceHTMLContent(string(policy.SanitizeBytes(raw)))
+// sanitizeAndEnhance 净化后增强；eagerFirstImage 只给文章正文用，评论里的图都在首屏以下
+func sanitizeAndEnhance(raw []byte, eagerFirstImage bool) template.HTML {
+	return enhanceHTML(string(policy.SanitizeBytes(raw)), eagerFirstImage)
 }
 
 func extractTOC(doc ast.Node, src []byte) []TOCItem {

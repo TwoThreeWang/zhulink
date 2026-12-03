@@ -1,10 +1,11 @@
 {{ template "base.html" . }}
 
 {{ define "scripts" }}
-{{ template "ad_script" }}
+{{/* noindex 的帖子（低质/敏感内容）不放广告：AdSense 不允许广告和这类内容同页 */}}
+{{ if not $.NoIndex }}{{ template "ad_script" }}{{ end }}
 <!-- Marked.js -->
-<script src="https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js" integrity="sha384-948ahk4ZmxYVYOc+rxN1H2gM1EJ2Duhp7uHtZ4WSLkV4Vtx5MUqnV+l7u9B+jFv+" crossorigin="anonymous"></script>
-<script src="{{ asset "js/editor.js" }}"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js" integrity="sha384-948ahk4ZmxYVYOc+rxN1H2gM1EJ2Duhp7uHtZ4WSLkV4Vtx5MUqnV+l7u9B+jFv+" crossorigin="anonymous"></script>
+<script defer src="{{ asset "js/editor.js" }}"></script>
 
 <!-- SEO Meta标签 -->
 <meta name="description" content="{{ .Description }}">
@@ -32,33 +33,36 @@
 <!-- Canonical链接 -->
 <link rel="canonical" href="{{ .FullURL }}">
 
-<!-- JSON-LD结构化数据 -->
+<!-- JSON-LD 结构化数据：社区帖子用 DiscussionForumPosting（Google 论坛/社区内容的推荐类型），评论一并标注 -->
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
-  "@type": "Article",
+  "@type": "DiscussionForumPosting",
+  "@id": "{{ .FullURL }}",
+  "url": "{{ .FullURL }}",
+  "mainEntityOfPage": "{{ .FullURL }}",
   "headline": "{{ .Post.Title }}",
   "description": "{{ .Description }}",
+  "text": "{{ if .Post.Content }}{{ .Post.Content }}{{ else }}{{ .Description }}{{ end }}",
+  "image": "{{ .ImageURL }}",
   "author": {
     "@type": "Person",
-    "name": "{{ .Author }}"
+    "name": "{{ .Author }}",
+    "url": "{{ .SiteURL }}/u/{{ .Post.User.ID }}"
   },
   "datePublished": "{{ .PublishedTime }}",
   "dateModified": "{{ .ModifiedTime }}",
-  "image": "{{ .ImageURL }}",
-  "publisher": {
-    "@type": "Organization",
-    "name": "ZhuLink 竹林",
-    "logo": {
-      "@type": "ImageObject",
-      "url": "https://zhulink.vip/static/img/logo.svg"
-    }
-  },
-  "mainEntityOfPage": {
-    "@type": "WebPage",
-    "@id": "{{ .FullURL }}"
-  },
   "articleSection": "{{ .Post.Node.Name }}",
+  "isPartOf": {
+    "@type": "CollectionPage",
+    "name": "{{ .Post.Node.Name }}",
+    "url": "{{ .SiteURL }}/t/{{ .Post.Node.Name }}"
+  },{{ if .Post.SafeURL }}
+  "sharedContent": {
+    "@type": "WebPage",
+    "url": "{{ .Post.SafeURL }}"
+  },{{ end }}
+  "commentCount": {{ len .Comments }},
   "interactionStatistic": [
     {
       "@type": "InteractionCounter",
@@ -76,7 +80,31 @@
       "userInteractionCount": {{ .UpvoteCount }}
     }
   ],
-  "url": "{{ .FullURL }}"
+  "comment": [{{ range $i, $c := .Comments }}{{ if $i }},{{ end }}
+    {
+      "@type": "Comment",
+      "url": "{{ $.FullURL }}#comment-{{ $c.ID }}",
+      "text": "{{ $c.Content }}",
+      "datePublished": "{{ $c.CreatedAt.Format "2006-01-02T15:04:05Z07:00" }}",
+      "author": {
+        "@type": "Person",
+        "name": "{{ $c.User.Username }}",
+        "url": "{{ $.SiteURL }}/u/{{ $c.User.ID }}"
+      }
+    }{{ end }}
+  ]
+}
+</script>
+<!-- 面包屑：首页 › 节点 › 帖子 -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    { "@type": "ListItem", "position": 1, "name": "ZhuLink 竹林", "item": "{{ .SiteURL }}/" },
+    { "@type": "ListItem", "position": 2, "name": "{{ .Post.Node.Name }}", "item": "{{ .SiteURL }}/t/{{ .Post.Node.Name }}" },
+    { "@type": "ListItem", "position": 3, "name": "{{ .Post.Title }}" }
+  ]
 }
 </script>
 {{ end }}
@@ -374,7 +402,7 @@
             {{ end }}
 
             <!-- 广告：正文结束后（纯外链无正文的帖子不放，避免广告多于内容） -->
-            {{ if .PostContent }}
+            {{ if and .PostContent (not $.NoIndex) }}
             <div class="mt-10 ad-wrap">{{ template "ad_unit" 280 }}</div>
             {{ end }}
 
@@ -457,7 +485,7 @@
         </article>
 
         <!-- 广告：延伸阅读之后、评论之前 -->
-        {{ if .PostContent }}
+        {{ if and .PostContent (not $.NoIndex) }}
         <div class="mb-10 ad-wrap">{{ template "ad_unit" 280 }}</div>
         {{ end }}
 
@@ -575,7 +603,7 @@
             {{ end }}
 
             <!-- 广告：侧栏 -->
-            {{ template "ad_unit" 250 }}
+            {{ if not $.NoIndex }}{{ template "ad_unit" 250 }}{{ end }}
 
         </div>
     </aside>
@@ -679,7 +707,7 @@
 
 <!-- 图片放大查看器 -->
 <div id="image-viewer">
-    <img src="" alt="">
+    <img alt="">
 </div>
 
 <script>

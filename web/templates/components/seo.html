@@ -1,0 +1,18 @@
+{{/* 页面标题：<title>、og:title、twitter:title 共用一份，避免各处不一致。写成一行，不能让模板换行混进标题 */}}
+{{ define "page_title" }}{{ if eq .Active "top" }}ZhuLink 竹林 | 去算法的高质量资讯社区{{ else }}{{ if .Title }}{{ .Title }} - {{ end }}ZhuLink 竹林{{ end }}{{ end }}
+
+{{/* 列表页、节点页、用户页通用的 SEO 标签：description / keywords / Open Graph / Twitter / canonical。
+     文章详情页有自己的一套（article 类型、封面图）。OGType 不传时为 website */}}
+{{ define "page_meta" }}
+{{ if .Description }}<meta name="description" content="{{ .Description }}">{{ end }}
+{{ if .Keywords }}<meta name="keywords" content="{{ .Keywords }}">{{ end }}
+<meta property="og:type" content="{{ or .OGType "website" }}">
+<meta property="og:title" content="{{ template "page_title" . }}">
+{{ if .Description }}<meta property="og:description" content="{{ .Description }}">{{ end }}
+{{ if .FullURL }}<meta property="og:url" content="{{ .FullURL }}">{{ end }}
+<meta property="og:site_name" content="ZhuLink 竹林">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="{{ template "page_title" . }}">
+{{ if .Description }}<meta name="twitter:description" content="{{ .Description }}">{{ end }}
+{{ if .FullURL }}<link rel="canonical" href="{{ .FullURL }}">{{ end }}
+{{ end }}

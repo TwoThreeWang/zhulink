@@ -1,10 +1,14 @@
 package main
 
 import (
+	"encoding/json"
+	"html/template"
 	"net/http/httptest"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 	"zhulink/internal/models"
 
 	"github.com/gin-gonic/gin"
@@ -66,5 +70,91 @@ func TestTemplatesRenderAndFilterDangerousURL(t *testing.T) {
 	confirm := render("admin/restore_confirm.html", gin.H{"Post": models.Post{Pid: "cccccccc", Title: "<b>被拦截</b>", User: models.User{ID: 2, Username: "author"}}})
 	if !strings.Contains(confirm, `<form action="/admin/post/cccccccc/restore-ai-block" method="POST"`) || strings.Contains(confirm, "<b>被拦截</b>") {
 		t.Error("恢复确认页没有 POST 表单，或标题未转义")
+	}
+}
+
+// 帖子详情页：JSON-LD 是合法 JSON（正文/评论里的引号、换行、</script> 不会破坏结构），noindex 帖子不加载广告
+func TestDetailJSONLDAndAds(t *testing.T) {
+	renderer := loadTemplates("./web/templates")
+	type flatComment struct {
+		models.Comment
+		ContentHTML template.HTML
+		Floor       int
+	}
+	tricky := "第一行 \"引号\"\n</script><script>alert(1)</script> \\ 反斜杠"
+	render := func(noIndex bool) string {
+		t.Helper()
+		post := models.Post{ID: 1, Pid: "aaaaaaaa", Title: tricky, Content: tricky, URL: "https://news.example.org/a",
+			User: models.User{ID: 7, Username: "作者"}, Node: models.Node{Name: "技术"}, CreatedAt: time.Now(), UpdatedAt: time.Now()}
+		comments := []flatComment{
+			{Comment: models.Comment{ID: 11, Content: tricky, User: models.User{ID: 8, Username: "甲"}, CreatedAt: time.Now()}, Floor: 1},
+			{Comment: models.Comment{ID: 12, Content: "二楼", User: models.User{ID: 9, Username: "乙"}, CreatedAt: time.Now()}, Floor: 2},
+		}
+		w := httptest.NewRecorder()
+		data := gin.H{"Post": post, "Title": post.Title, "PostContent": template.HTML("<p>正文</p>"), "Comments": comments,
+			"Description": tricky, "FullURL": "https://zhulink.vip/p/aaaaaaaa", "ImageURL": "https://zhulink.vip/static/img/logo.svg",
+			"Author": "作者", "PublishedTime": "2026-01-01T00:00:00+08:00", "ModifiedTime": "2026-01-01T00:00:00+08:00",
+			"UpvoteCount": int64(3), "BookmarkCount": int64(0), "DownvoteCount": int64(0), "NoIndex": noIndex,
+			"SiteURL": "https://zhulink.vip", "CurrentPath": "/p/aaaaaaaa"}
+		if err := renderer.Instance("story/detail.html", data).Render(w); err != nil {
+			t.Fatalf("渲染详情页失败: %v", err)
+		}
+		return w.Body.String()
+	}
+
+	page := render(false)
+	blocks := regexp.MustCompile(`(?s)<script type="application/ld\+json">(.*?)</script>`).FindAllStringSubmatch(page, -1)
+	if len(blocks) != 2 {
+		t.Fatalf("期望 2 段 JSON-LD（帖子 + 面包屑），得到 %d", len(blocks))
+	}
+	var posting struct {
+		Type    string `json:"@type"`
+		Text    string `json:"text"`
+		Comment []struct {
+			Text   string               `json:"text"`
+			URL    string               `json:"url"`
+			Author struct{ URL string } `json:"author"`
+		} `json:"comment"`
+		SharedContent struct{ URL string } `json:"sharedContent"`
+	}
+	if err := json.Unmarshal([]byte(blocks[0][1]), &posting); err != nil {
+		t.Fatalf("帖子 JSON-LD 不是合法 JSON: %v\n%s", err, blocks[0][1])
+	}
+	if posting.Type != "DiscussionForumPosting" || posting.Text != tricky || len(posting.Comment) != 2 ||
+		posting.Comment[0].Text != tricky || posting.Comment[0].URL != "https://zhulink.vip/p/aaaaaaaa#comment-11" ||
+		posting.Comment[1].Author.URL != "https://zhulink.vip/u/9" || posting.SharedContent.URL != "https://news.example.org/a" {
+		t.Errorf("帖子 JSON-LD 内容不对: %+v", posting)
+	}
+	var crumbs map[string]any
+	if err := json.Unmarshal([]byte(blocks[1][1]), &crumbs); err != nil {
+		t.Fatalf("面包屑 JSON-LD 不是合法 JSON: %v", err)
+	}
+
+	if !strings.Contains(page, "adsbygoogle.js") || !strings.Contains(page, `class="ad-unit"`) {
+		t.Error("正常帖子应加载广告")
+	}
+	if p := render(true); strings.Contains(p, "adsbygoogle") || strings.Contains(p, `class="ad-unit"`) {
+		t.Error("noindex 帖子不应加载广告脚本或广告位")
+	}
+}
+
+// 首页标题和 og:title 一致且不含换行，首页 JSON-LD 合法
+func TestHomeTitleAndJSONLD(t *testing.T) {
+	renderer := loadTemplates("./web/templates")
+	w := httptest.NewRecorder()
+	data := gin.H{"Active": "top", "Title": "热门话题", "CurrentPage": 1, "TotalPages": 1, "SiteURL": "https://zhulink.vip", "CurrentPath": "/",
+		"Description": "d", "FullURL": "https://zhulink.vip/"}
+	if err := renderer.Instance("story/list.html", data).Render(w); err != nil {
+		t.Fatal(err)
+	}
+	page := w.Body.String()
+	const want = "ZhuLink 竹林 | 去算法的高质量资讯社区"
+	if !strings.Contains(page, "<title>"+want+"</title>") || !strings.Contains(page, `og:title" content="`+want+`"`) {
+		t.Errorf("首页 <title> 与 og:title 不一致或含换行")
+	}
+	m := regexp.MustCompile(`(?s)<script type="application/ld\+json">(.*?)</script>`).FindStringSubmatch(page)
+	var v map[string]any
+	if m == nil || json.Unmarshal([]byte(m[1]), &v) != nil {
+		t.Errorf("首页 JSON-LD 缺失或不合法")
 	}
 }

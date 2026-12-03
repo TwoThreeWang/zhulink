@@ -1,5 +1,25 @@
 {{ template "base.html" . }}
 
+{{ define "scripts" }}
+{{ template "page_meta" . }}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "ProfilePage",
+  "url": "{{ .FullURL }}",
+  "dateCreated": "{{ .JoinedAt }}",
+  "mainEntity": {
+    "@type": "Person",
+    "@id": "{{ .ProfileURL }}#person",
+    "name": "{{ .User.Username }}",
+    "identifier": "{{ .User.ID }}",
+    "url": "{{ .ProfileURL }}"{{ if .User.Bio }},
+    "description": "{{ .User.Bio }}"{{ end }}
+  }
+}
+</script>
+{{ end }}
+
 {{ define "content" }}
 <!-- 用户个人主页 - 去框化、紧凑风格 -->
 

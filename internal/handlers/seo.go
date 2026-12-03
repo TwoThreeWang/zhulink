@@ -312,29 +312,9 @@ func stripInvalidXMLChars(s string) string {
 	}, s)
 }
 
-// IndexNowKeyFile 返回 IndexNow 验证文件内容
-// 路由格式: /{apiKey}.txt
+// IndexNowKeyFile 返回 IndexNow 验证文件内容（协议要求文件内容就是 key 本身）
+// 只在配置了 key 时注册到 /{apiKey}.txt，见 router
 func (h *SEOHandler) IndexNowKeyFile(c *gin.Context) {
-	key := c.Param("key.txt")
-	// 去除 .txt 后缀
-	key = strings.TrimSuffix(key, ".txt")
-
-	indexNowService := services.GetIndexNowService()
-	expectedKey := indexNowService.GetKey()
-
-	// 如果未配置 IndexNow API Key，返回 404
-	if expectedKey == "" {
-		c.String(http.StatusNotFound, "Not Found IndexNow API Key")
-		return
-	}
-
-	// 验证请求的 key 是否匹配配置的 key
-	if key != expectedKey {
-		c.String(http.StatusNotFound, "IndexNow API Key Error")
-		return
-	}
-
-	// 返回 key 作为文件内容（IndexNow 协议要求文件内容就是 key 本身）
 	c.Header("Content-Type", "text/plain; charset=utf-8")
-	c.String(http.StatusOK, expectedKey)
+	c.String(http.StatusOK, services.GetIndexNowService().GetKey())
 }

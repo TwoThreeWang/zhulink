@@ -70,16 +70,6 @@ func fillPostCounts(posts []models.Post) {
 	}
 }
 
-// extractFirstImage 从 Markdown 内容中提取第一张图片的 URL
-func extractFirstImage(content string) string {
-	re := regexp.MustCompile(`!\[.*?\]\((.*?)\)`)
-	match := re.FindStringSubmatch(content)
-	if len(match) > 1 {
-		return match[1]
-	}
-	return ""
-}
-
 func (h *StoryHandler) ListTop(c *gin.Context) {
 	// 分页参数
 	page := 1
@@ -122,7 +112,7 @@ func (h *StoryHandler) ListTop(c *gin.Context) {
 	}
 	fullURL := siteURL + "/"
 	if page > 1 {
-		fullURL = fmt.Sprintf("%s?page=%d", siteURL, page)
+		fullURL = fmt.Sprintf("%s/?page=%d", siteURL, page)
 	}
 
 	renderData := gin.H{
@@ -133,7 +123,7 @@ func (h *StoryHandler) ListTop(c *gin.Context) {
 		"CurrentPage": page,
 		"TotalPages":  totalPages,
 		"Description": "汇聚 ZhuLink 社区近期热度最高的科技资讯与深度讨论。依靠用户“竹笋”共识筛选，拒绝算法推荐，只看最有价值的内容。",
-		"Keywords":    "ZhuLink, 竹林, 技术社区, 热门文章, 高质量内容, 去算法, Go语言, 独立开发, 深度阅读, ZhuLink",
+		"Keywords":    "ZhuLink, 竹林, 技术社区, 热门文章, 高质量内容, 去算法, Go语言, 独立开发, 深度阅读",
 		"FullURL":     fullURL,
 	}
 
@@ -813,8 +803,7 @@ func (h *StoryHandler) Detail(c *gin.Context) {
 			Find(&relatedPosts)
 	}
 
-	firstImage := extractFirstImage(post.Content)
-	imageURL := firstImage
+	imageURL := utils.FirstImageSrc(postContentHTML)
 	if imageURL == "" {
 		imageURL = "/static/img/logo.svg"
 	}

@@ -4,8 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{ if eq .Active "top" }}ZhuLink 竹林 | 去算法的高质量资讯社区{{ else }}{{ if .Title }}{{ .Title }} - {{ end }}ZhuLink
-        竹林{{ end }}</title>
+    <title>{{ template "page_title" . }}</title>
     {{ if .NoIndex }}
     <meta name="robots" content="noindex,follow">
     {{ end }}
@@ -22,20 +21,36 @@
     <script type="application/ld+json">
     {
       "@context": "https://schema.org",
-      "@type": "WebSite",
-      "name": "ZhuLink 竹林",
-      "url": "{{ .SiteURL }}/",
-      "potentialAction": {
-        "@type": "SearchAction",
-        "target": "{{ .SiteURL }}/search?q={search_term_string}",
-        "query-input": "required name=search_term_string"
-      }
+      "@graph": [
+        {
+          "@type": "Organization",
+          "@id": "{{ .SiteURL }}/#organization",
+          "name": "ZhuLink 竹林",
+          "url": "{{ .SiteURL }}/",
+          "logo": "{{ .SiteURL }}/static/img/logo.svg",
+          "description": "去算法推荐、依靠用户共识筛选内容的中文资讯社区"
+        },
+        {
+          "@type": "WebSite",
+          "@id": "{{ .SiteURL }}/#website",
+          "name": "ZhuLink 竹林",
+          "url": "{{ .SiteURL }}/",
+          "inLanguage": "zh-CN",
+          "publisher": { "@id": "{{ .SiteURL }}/#organization" },
+          "potentialAction": {
+            "@type": "SearchAction",
+            "target": "{{ .SiteURL }}/search?q={search_term_string}",
+            "query-input": "required name=search_term_string"
+          }
+        }
+      ]
     }
     </script>
     {{ end }}
     <!-- RSS Feed引用 -->
     <link rel="alternate" type="application/rss+xml" title="ZhuLink RSS Feed" href="/feed.xml">
-    <!-- Marked.js & Editor.js (Optional via block) -->
+    <!-- Marked.js & Editor.js (Optional via block)。页面里的脚本都用 defer：
+         defer 脚本按出现顺序执行，editor.js 会在 marked 之后、下面的 Alpine 之前运行 -->
     {{ block "scripts" . }}{{ end }}
     <!-- Alpine.js -->
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.17.4/dist/cdn.min.js" integrity="sha384-5/joNqFnRyVWzXp99bHot6RHG+EksGp+USSgZwPar7T9SD9PKKER37n/8bXBAZGd" crossorigin="anonymous"></script>
@@ -44,7 +59,6 @@
             display: none !important;
         }
     </style>
-    <script async defer src="https://pingoo.c2v2.com/pingoo.js" site-id="5"></script>
     <!-- Google tag (gtag.js) -->
     <script async src="https://www.googletagmanager.com/gtag/js?id=G-S5DS6NFBR1"></script>
     <script>

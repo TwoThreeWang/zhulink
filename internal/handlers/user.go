@@ -156,8 +156,23 @@ func (h *UserHandler) Profile(c *gin.Context) {
 		fillPostCounts(bookmarkedPosts)
 	}
 
+	profileURL := fmt.Sprintf("%s/u/%d", getSiteURL(), user.ID)
+	fullURL := profileURL
+	if tab == "comments" {
+		fullURL += "?tab=comments"
+	}
+	description := user.Username + " 在 ZhuLink 竹林发布的文章与评论。"
+	if bio := strings.TrimSpace(user.Bio); bio != "" {
+		description = user.Username + "：" + bio + " —— ZhuLink 竹林用户主页"
+	}
+
 	Render(c, http.StatusOK, "user/public.html", gin.H{
 		"Title":           user.Username + " 的主页",
+		"Description":     description,
+		"FullURL":         fullURL,
+		"ProfileURL":      profileURL,
+		"OGType":          "profile",
+		"JoinedAt":        user.CreatedAt.Format(time.RFC3339),
 		"User":            user,
 		"LevelName":       levelName,
 		"LevelIcon":       levelIcon,
