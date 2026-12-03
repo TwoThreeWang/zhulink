@@ -155,6 +155,36 @@ type monthCount struct {
 	Count int
 }
 
+// MonthNum 月份数字（"2026-05" → 5）：归档页按年分组后只显示月份
+func (m monthCount) MonthNum() int {
+	if len(m.Month) < 7 {
+		return 0
+	}
+	n, _ := strconv.Atoi(m.Month[5:])
+	return n
+}
+
+type archiveYear struct {
+	Year   string
+	Months []monthCount
+}
+
+// groupByYear 把（已按时间倒序的）月份按年分组，归档页每年一行
+func groupByYear(months []monthCount) []archiveYear {
+	var out []archiveYear
+	for _, m := range months {
+		if len(m.Month) < 4 {
+			continue
+		}
+		y := m.Month[:4]
+		if len(out) == 0 || out[len(out)-1].Year != y {
+			out = append(out, archiveYear{Year: y})
+		}
+		out[len(out)-1].Months = append(out[len(out)-1].Months, m)
+	}
+	return out
+}
+
 var monthCache struct {
 	sync.Mutex
 	months  []monthCount
@@ -206,7 +236,7 @@ func (h *StoryHandler) Archive(c *gin.Context) {
 		"Active":      "archive",
 		"Month":       month,
 		"MonthLabel":  label,
-		"Months":      months,
+		"Years":       groupByYear(months),
 		"Posts":       posts,
 		"Total":       total,
 		"CurrentPage": page,

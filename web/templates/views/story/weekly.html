@@ -25,7 +25,7 @@
   {{ if .Week.Posts }}
   <ol class="toplist">
     {{ range $i, $p := .Week.Posts }}
-    <li><div>
+    <li><span class="n{{ if lt $i 3 }} top{{ end }}">{{ add $i 1 }}</span><div>
       <h2 class="row-title"><a href="/p/{{ $p.Pid }}" data-title>{{ $p.Title }}</a></h2>
       <div class="meta"><a class="node" href="/t/{{ $p.Node.Name }}">{{ $p.Node.Name }}</a><a href="/u/{{ $p.User.ID }}">{{ $p.User.Username }}</a><span class="num">{{ $p.UpvoteCount }} 笋</span><span class="num">{{ $p.Views }} 阅读</span><a href="/p/{{ $p.Pid }}#comments">{{ $p.CommentCount }} 条讨论</a></div>
     </div></li>

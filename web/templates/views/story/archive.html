@@ -15,7 +15,9 @@
 <main>
   <nav class="crumbs" aria-label="位置"><a href="/">竹林</a><span>›</span><a href="/archive">归档</a><span>›</span><span>{{ .MonthLabel }}</span></nav>
   <div class="page-title"><h1>{{ .MonthLabel }}</h1><p class="num">{{ .Total }} 篇帖子</p></div>
-  <nav class="months" aria-label="选择月份">{{ $cur := .Month }}{{ range .Months }}<a href="/archive/{{ .Month }}"{{ if eq .Month $cur }} aria-current="page"{{ end }}><span>{{ .Month }}</span><small>{{ .Count }} 篇</small></a>{{ end }}</nav>
+  <nav class="months" aria-label="选择月份">{{ $cur := .Month }}{{ range .Years }}
+    <div class="year"><b>{{ .Year }}</b><div>{{ range .Months }}<a href="/archive/{{ .Month }}"{{ if eq .Month $cur }} aria-current="page"{{ end }} title="{{ .Count }} 篇">{{ .MonthNum }} 月<small>{{ .Count }}</small></a>{{ end }}</div></div>{{ end }}
+  </nav>
   {{ template "post_rows" dict "Posts" .Posts "Ads" true }}
   {{ template "pager" dict "Path" .PagePath "Query" "" "Current" .CurrentPage "Total" .TotalPages }}
 </main>
