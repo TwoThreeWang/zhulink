@@ -197,14 +197,22 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
     }
 
-    # 静态资源缓存
-    location /static/ {
-        proxy_pass http://localhost:32919;
-        proxy_cache_valid 200 30d;
-        add_header Cache-Control "public, immutable";
-    }
 }
 ```
+
+静态资源和图片的缓存头由应用自己设置（带版本号的 `/static/` 和 `/img/` 缓存一年），Nginx 不需要再加 `Cache-Control`，否则会出现两个互相矛盾的缓存头。
+
+#### 放在 CDN 后面时
+
+经过 CDN 时，Nginx 看到的来源是 CDN 节点，应用需要从 CDN 的请求头里取真实访客 IP（用于限流和浏览量去重）。在 `.env` 中配置：
+
+```bash
+CDN_CLIENT_IP_HEADER=CF-Connecting-IP   # Cloudflare；Netlify 用 X-Nf-Client-Connection-Ip
+CDN_SECRET_HEADER=X-CDN-Secret
+CDN_SECRET=<openssl rand -hex 32 生成>
+```
+
+再在 CDN 上设置回源时附带请求头 `X-CDN-Secret: <同一个密钥>`（Cloudflare：Rules → Transform Rules → Modify Request Header；Netlify：代理规则里的 `headers`）。Nginx 默认会原样转发这两个头，不需要额外配置。
 
 ### 3. 数据备份
 

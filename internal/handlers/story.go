@@ -7,10 +7,8 @@ import (
 	"html/template"
 	"log"
 	"maps"
-	"math"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -70,179 +68,85 @@ func fillPostCounts(posts []models.Post) {
 	}
 }
 
-func (h *StoryHandler) ListTop(c *gin.Context) {
-	// 分页参数
-	page := 1
-	if p := c.Query("page"); p != "" {
-		if pageNum, err := strconv.Atoi(p); err == nil && pageNum > 0 {
-			page = pageNum
-		}
+const listPerPage = 30
+
+// parsePage 读取 ?page=，非法或小于 1 时为第 1 页
+func parsePage(c *gin.Context) int {
+	if p, err := strconv.Atoi(c.Query("page")); err == nil && p > 0 {
+		return p
 	}
+	return 1
+}
 
-	perPage := 30
-	offset := (page - 1) * perPage
+// totalPagesFor 总条数对应的页数，至少 1 页
+func totalPagesFor(total int64) int {
+	return max(1, int((total+listPerPage-1)/listPerPage))
+}
 
-	// 查询总数
-	var total int64
-	db.DB.Model(&models.Post{}).Count(&total)
-
-	// 计算总页数
-	totalPages := int(math.Ceil(float64(total) / float64(perPage)))
-	if totalPages == 0 {
-		totalPages = 1
-	}
-
-	var posts []models.Post
-	db.DB.Preload("User").Preload("Node").
-		Order("is_top DESC, score DESC, created_at DESC").
-		Limit(perPage).
-		Offset(offset).
-		Find(&posts)
-
-	fillPostCounts(posts)
-
-	// 获取节点列表（用于侧边栏导航）
-	var nodes []models.Node
-	db.DB.Order("id ASC").Find(&nodes)
-
-	// SEO 数据
-	siteURL := os.Getenv("SITE_URL")
-	if siteURL == "" {
-		siteURL = "https://zhulink.vip"
-	}
-	fullURL := siteURL + "/"
+// pageURL 列表页的绝对地址，第 1 页不带 ?page=
+func pageURL(path string, page int) string {
+	u := utils.SiteURL() + path
 	if page > 1 {
-		fullURL = fmt.Sprintf("%s/?page=%d", siteURL, page)
+		u += "?page=" + strconv.Itoa(page)
 	}
+	return u
+}
 
-	renderData := gin.H{
+// loadPostPage 列表页公共部分：计数、按 order 取第 page 页（不含正文和向量）、补齐评论数和点赞数。
+// filter 为 nil 表示全部帖子
+func loadPostPage(filter func(*gorm.DB) *gorm.DB, order string, page int) (posts []models.Post, total int64, totalPages int) {
+	if filter == nil {
+		filter = func(d *gorm.DB) *gorm.DB { return d }
+	}
+	db.DB.Model(&models.Post{}).Scopes(filter).Count(&total)
+	db.DB.Scopes(models.OmitHeavy, filter).Preload("User").Preload("Node").
+		Order(order).Limit(listPerPage).Offset((page - 1) * listPerPage).
+		Find(&posts)
+	fillPostCounts(posts)
+	return posts, total, totalPagesFor(total)
+}
+
+func (h *StoryHandler) ListTop(c *gin.Context) {
+	page := parsePage(c)
+	posts, _, totalPages := loadPostPage(nil, "is_top DESC, score DESC, created_at DESC", page)
+	Render(c, http.StatusOK, "story/list.html", gin.H{
 		"Posts":       posts,
-		"Nodes":       nodes,
+		"Nodes":       allNodes(),
 		"Active":      "top",
 		"Title":       "热门话题",
 		"CurrentPage": page,
 		"TotalPages":  totalPages,
 		"Description": "汇聚 ZhuLink 社区近期热度最高的科技资讯与深度讨论。依靠用户“竹笋”共识筛选，拒绝算法推荐，只看最有价值的内容。",
 		"Keywords":    "ZhuLink, 竹林, 技术社区, 热门文章, 高质量内容, 去算法, Go语言, 独立开发, 深度阅读",
-		"FullURL":     fullURL,
-	}
-
-	Render(c, http.StatusOK, "story/list.html", renderData)
+		"FullURL":     pageURL("/", page),
+	})
 }
 
 func (h *StoryHandler) ListNew(c *gin.Context) {
-	// 分页参数
-	page := 1
-	if p := c.Query("page"); p != "" {
-		if pageNum, err := strconv.Atoi(p); err == nil && pageNum > 0 {
-			page = pageNum
-		}
-	}
-
-	perPage := 30
-	offset := (page - 1) * perPage
-
-	// 查询总数
-	var total int64
-	db.DB.Model(&models.Post{}).Count(&total)
-
-	// 计算总页数
-	totalPages := int(math.Ceil(float64(total) / float64(perPage)))
-	if totalPages == 0 {
-		totalPages = 1
-	}
-
-	var posts []models.Post
-	db.DB.Preload("User").Preload("Node").
-		Order("created_at DESC").
-		Limit(perPage).
-		Offset(offset).
-		Find(&posts)
-
-	fillPostCounts(posts)
-
-	// 获取节点列表（用于侧边栏导航）
-	var nodes []models.Node
-	db.DB.Order("id ASC").Find(&nodes)
-
-	// SEO 数据
-	siteURL := os.Getenv("SITE_URL")
-	if siteURL == "" {
-		siteURL = "https://zhulink.vip"
-	}
-	fullURL := fmt.Sprintf("%s/new", siteURL)
-	if page > 1 {
-		fullURL = fmt.Sprintf("%s/new?page=%d", siteURL, page)
-	}
-
+	page := parsePage(c)
+	posts, _, totalPages := loadPostPage(nil, "created_at DESC", page)
 	Render(c, http.StatusOK, "story/list.html", gin.H{
 		"Posts":       posts,
-		"Nodes":       nodes,
+		"Nodes":       allNodes(),
 		"Active":      "new",
 		"Title":       "最新发布",
 		"CurrentPage": page,
 		"TotalPages":  totalPages,
 		"Description": "实时追踪 ZhuLink 社区的最新动态。第一时间获取社区分享的科技新闻、独立开发者的新作展示以及新鲜的技术问答。",
 		"Keywords":    "ZhuLink, 竹林, 最新文章, 技术分享, 社区动态, 最新资讯, 科技新闻, 实时动态",
-		"FullURL":     fullURL,
+		"FullURL":     pageURL("/new", page),
 	})
 }
 
 func (h *StoryHandler) ListByNode(c *gin.Context) {
-	nodeName := c.Param("name")
-
-	// 查找节点
 	var node models.Node
-	if err := db.DB.Where("name = ?", nodeName).First(&node).Error; err != nil {
+	if err := db.DB.Where("name = ?", c.Param("name")).First(&node).Error; err != nil {
 		Render(c, http.StatusNotFound, "error.html", gin.H{"Error": "节点不存在"})
 		return
 	}
 
-	// 分页参数
-	page := 1
-	if p := c.Query("page"); p != "" {
-		if pageNum, err := strconv.Atoi(p); err == nil && pageNum > 0 {
-			page = pageNum
-		}
-	}
-
-	perPage := 30
-	offset := (page - 1) * perPage
-
-	// 查询该节点下的文章总数
-	var total int64
-	db.DB.Model(&models.Post{}).Where("node_id = ?", node.ID).Count(&total)
-
-	// 计算总页数
-	totalPages := int(math.Ceil(float64(total) / float64(perPage)))
-	if totalPages == 0 {
-		totalPages = 1
-	}
-
-	// 查询该节点下的文章
-	var posts []models.Post
-	db.DB.Preload("User").Preload("Node").
-		Where("node_id = ?", node.ID).
-		Order("created_at DESC").
-		Limit(perPage).
-		Offset(offset).
-		Find(&posts)
-
-	fillPostCounts(posts)
-
-	// 获取节点列表（用于侧边栏导航）
-	var nodes []models.Node
-	db.DB.Order("id ASC").Find(&nodes)
-
-	// SEO 数据
-	siteURL := os.Getenv("SITE_URL")
-	if siteURL == "" {
-		siteURL = "https://zhulink.vip"
-	}
-	fullURL := fmt.Sprintf("%s/t/%s", siteURL, url.PathEscape(node.Name))
-	if page > 1 {
-		fullURL = fmt.Sprintf("%s/t/%s?page=%d", siteURL, url.PathEscape(node.Name), page)
-	}
+	page := parsePage(c)
+	posts, _, totalPages := loadPostPage(func(d *gorm.DB) *gorm.DB { return d.Where("node_id = ?", node.ID) }, "created_at DESC", page)
 
 	description := fmt.Sprintf("ZhuLink 竹林 - %s节点的所有文章", node.Name)
 	if node.Description != "" {
@@ -251,20 +155,19 @@ func (h *StoryHandler) ListByNode(c *gin.Context) {
 
 	Render(c, http.StatusOK, "story/list.html", gin.H{
 		"Posts":       posts,
-		"Nodes":       nodes,
+		"Nodes":       allNodes(),
 		"Active":      "node",
-		"Title":       "" + node.Name,
+		"Title":       node.Name,
 		"Node":        node,
 		"CurrentPage": page,
 		"TotalPages":  totalPages,
 		"Description": description,
 		"Keywords":    fmt.Sprintf("ZhuLink, 竹林, %s, 技术分享", node.Name),
-		"FullURL":     fullURL,
+		"FullURL":     pageURL("/t/"+url.PathEscape(node.Name), page),
 	})
 }
 
 const (
-	searchPerPage = 30
 	// 查询向量与帖子向量的余弦相似度下限，按本地 bge-base-zh 样本标定（相关 ≥0.54，无关 ≤0.42）
 	semanticMinSimilarity = 0.5
 	semanticLimit         = 10
@@ -273,12 +176,7 @@ const (
 
 func (h *StoryHandler) Search(c *gin.Context) {
 	query := strings.TrimSpace(c.Query("q"))
-	page := 1
-	if p := c.Query("page"); p != "" {
-		if pageNum, err := strconv.Atoi(p); err == nil && pageNum > 0 {
-			page = pageNum
-		}
-	}
+	page := parsePage(c)
 
 	var posts, semanticPosts []models.Post
 	var total int64
@@ -287,30 +185,16 @@ func (h *StoryHandler) Search(c *gin.Context) {
 	if query != "" {
 		// 关键词命中：标题或内容包含即展示，分页
 		searchPattern := "%" + likeEscaper.Replace(query) + "%"
-		db.DB.Model(&models.Post{}).Where(searchKeywordCond, searchPattern, searchPattern).Count(&total)
-		totalPages = searchTotalPages(total)
-		db.DB.Preload("User").Preload("Node").
-			Where(searchKeywordCond, searchPattern, searchPattern).
-			Order("created_at DESC").
-			Limit(searchPerPage).
-			Offset((page - 1) * searchPerPage).
-			Find(&posts)
+		posts, total, totalPages = loadPostPage(func(d *gorm.DB) *gorm.DB {
+			return d.Where(searchKeywordCond, searchPattern, searchPattern)
+		}, "created_at DESC", page)
 
 		// 语义补充只放在关键词结果的最后一页，避免每次翻页都调 Ollama
 		if page == totalPages {
 			semanticPosts = semanticSearch(c.Request.Context(), query, searchPattern)
+			fillPostCounts(semanticPosts)
 		}
 	}
-
-	fillPostCounts(posts)
-	fillPostCounts(semanticPosts)
-
-	// SEO 数据
-	siteURL := os.Getenv("SITE_URL")
-	if siteURL == "" {
-		siteURL = "https://zhulink.vip"
-	}
-	fullURL := fmt.Sprintf("%s/search?q=%s", siteURL, url.QueryEscape(query))
 
 	description := "在 ZhuLink 竹林搜索优质内容和技术文章"
 	if query != "" {
@@ -328,16 +212,12 @@ func (h *StoryHandler) Search(c *gin.Context) {
 		"Title":         "搜索 - " + query,
 		"Description":   description,
 		"Keywords":      fmt.Sprintf("ZhuLink, 竹林, 搜索, %s", query),
-		"FullURL":       fullURL,
+		"FullURL":       utils.SiteURL() + "/search?q=" + url.QueryEscape(query),
 	})
 }
 
 // likeEscaper 转义 LIKE 通配符，让搜索词里的 % 和 _ 按字面匹配（PostgreSQL 默认转义符是反斜杠）
 var likeEscaper = strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`)
-
-func searchTotalPages(total int64) int {
-	return max(1, int(math.Ceil(float64(total)/float64(searchPerPage))))
-}
 
 // 搜索词向量单独缓存，刷搜索不会挤掉详情页缓存；同一模型下向量不变，无需过期
 var searchEmbeddingCache, _ = lru.New[string, pgvector.Vector](2000)
@@ -358,7 +238,7 @@ func semanticSearch(ctx context.Context, query, searchPattern string) []models.P
 	}
 
 	var posts []models.Post
-	db.DB.Preload("User").Preload("Node").
+	db.DB.Scopes(models.OmitHeavy).Preload("User").Preload("Node").
 		Where("embedding IS NOT NULL AND NOT ("+searchKeywordCond+")", searchPattern, searchPattern).
 		Where("1 - (embedding <=> ?) > ?", vec, semanticMinSimilarity).
 		Order(clause.OrderBy{Expression: clause.Expr{SQL: "embedding <=> ?", Vars: []interface{}{vec}, WithoutParentheses: true}}).
@@ -369,8 +249,7 @@ func semanticSearch(ctx context.Context, query, searchPattern string) []models.P
 
 func (h *StoryHandler) ShowCreate(c *gin.Context) {
 	// 获取所有节点供用户选择
-	var nodes []models.Node
-	db.DB.Order("id ASC").Find(&nodes)
+	nodes := allNodes()
 
 	Render(c, http.StatusOK, "story/create.html", gin.H{
 		"Title": "发布",
@@ -398,23 +277,21 @@ func validatePostInput(title, rawURL, content string) (cleanTitle, cleanURL, err
 	return cleanTitle, cleanURL, ""
 }
 
+// postCacheKey 帖子详情页共享缓存的键
+func postCacheKey(pid string) string {
+	return "story:detail:shared:" + pid
+}
+
 // invalidatePostCache 清掉帖子详情页的共享缓存
 func invalidatePostCache(pid string) {
-	utils.GetCache().Delete(fmt.Sprintf("story:detail:shared:%s", pid))
+	utils.GetCache().Delete(postCacheKey(pid))
 }
 
 func (h *StoryHandler) Create(c *gin.Context) {
 	user := c.MustGet(middleware.CheckUserKey).(*models.User)
 
-	// 检查用户状态
-	if user.Status == 2 {
-		Render(c, http.StatusForbidden, "error.html", gin.H{"Error": "您的账号已被封禁，无法发布内容。"})
-		return
-	}
-
-	// 到期的禁言已在 LoadUser 中解除
-	if user.Status == 1 {
-		Render(c, http.StatusForbidden, "error.html", gin.H{"Error": "您处于禁言状态，暂时无法发布内容。"})
+	if msg := restrictedMsg(user, "发布内容"); msg != "" {
+		Render(c, http.StatusForbidden, "error.html", gin.H{"Error": msg})
 		return
 	}
 
@@ -433,8 +310,7 @@ func (h *StoryHandler) Create(c *gin.Context) {
 
 	// 出错时带回已填内容，避免用户丢稿
 	renderForm := func(status int, errMsg string) {
-		var nodes []models.Node
-		db.DB.Order("id ASC").Find(&nodes)
+		nodes := allNodes()
 		Render(c, status, "story/create.html", gin.H{
 			"Error":       errMsg,
 			"Nodes":       nodes,
@@ -483,10 +359,12 @@ func (h *StoryHandler) Create(c *gin.Context) {
 	}
 
 	// 异步增加积分（每天前3篇）
-	go services.AddDailyLimitedPoints(user.ID, services.PointsPostCreate, services.ActionPostCreate, services.DailyPostLimit)
+	utils.SafeGo("发帖积分", func() {
+		_ = services.AddDailyLimitedPoints(user.ID, services.PointsPostCreate, services.ActionPostCreate, services.DailyPostLimit)
+	})
 
 	// 异步生成 SEO 元数据和向量
-	go h.asyncGeneratePostMeta(post.ID, cleanTitle, content, true)
+	utils.SafeGo("生成帖子元数据", func() { h.asyncGeneratePostMeta(post.ID, cleanTitle, content, true) })
 
 	// 异步提交到 IndexNow
 	services.GetIndexNowService().SubmitURL(post.Pid)
@@ -504,7 +382,7 @@ func (h *StoryHandler) asyncGeneratePostMeta(postID uint, postTitle, postContent
 		seoMeta, err = llm.GenerateSEOMetadata(postTitle, postContent)
 		if err != nil {
 			// SEO 生成失败不影响主流程，仅记录日志
-			fmt.Printf("[SEO] 生成 SEO 元数据失败 (postID=%d): %v\n", postID, err)
+			log.Printf("[SEO] 生成 SEO 元数据失败 (postID=%d): %v", postID, err)
 			// 继续生成向量，不因为 SEO 失败而终止
 		}
 	}
@@ -520,11 +398,11 @@ func (h *StoryHandler) asyncGeneratePostMeta(postID uint, postTitle, postContent
 
 	if len(seoUpdateFields) > 0 {
 		if err := db.DB.Model(&models.Post{}).Where("id = ?", postID).Updates(seoUpdateFields).Error; err != nil {
-			fmt.Printf("[Async] 更新帖子 %d SEO 数据失败: %v\n", postID, err)
+			log.Printf("[Async] 更新帖子 %d SEO 数据失败: %v", postID, err)
 		} else {
 			var post models.Post
 			if err := db.DB.Select("pid").First(&post, postID).Error; err == nil {
-				utils.GetCache().Delete(fmt.Sprintf("story:detail:shared:%s", post.Pid))
+				invalidatePostCache(post.Pid)
 			}
 		}
 	}
@@ -553,7 +431,7 @@ func (h *StoryHandler) asyncGeneratePostMeta(postID uint, postTitle, postContent
 	embedding, err := llm.GetEmbedding(context.Background(), vectorText)
 	vectorUpdateFields := map[string]interface{}{}
 	if err != nil {
-		fmt.Printf("[Vector] 生成向量失败 (postID=%d): %v\n", postID, err)
+		log.Printf("[Vector] 生成向量失败 (postID=%d): %v", postID, err)
 	} else {
 		vectorUpdateFields["vector_text"] = vectorText
 		vec := pgvector.NewVector(embedding)
@@ -570,14 +448,14 @@ func (h *StoryHandler) asyncGeneratePostMeta(postID uint, postTitle, postContent
 		}
 
 		if err := query.Where("id = ?", postID).Updates(vectorUpdateFields).Error; err != nil {
-			fmt.Printf("[Async] 更新帖子 %d 向量数据失败: %v\n", postID, err)
+			log.Printf("[Async] 更新帖子 %d 向量数据失败: %v", postID, err)
 			return
 		}
 		// 获取最新的 Pid 以便清除缓存
 		if err := postQuery.First(&post, postID).Error; err == nil {
-			utils.GetCache().Delete(fmt.Sprintf("story:detail:shared:%s", post.Pid))
+			invalidatePostCache(post.Pid)
 		}
-		fmt.Printf("[Async] 已更新帖子 %d 的向量数据\n", postID)
+		log.Printf("[Async] 已更新帖子 %d 的向量数据", postID)
 	}
 }
 
@@ -620,11 +498,11 @@ func cleanContentExcerptForEmbedding(content string, maxRunes int) string {
 // handleAdPostPunishment 处理 AI 识别出的广告贴惩罚
 func (h *StoryHandler) handleAdPostPunishment(postID uint) {
 	var post models.Post
-	if err := db.DB.Preload("User").First(&post, postID).Error; err != nil {
+	if err := db.DB.Scopes(models.OmitHeavy).Preload("User").First(&post, postID).Error; err != nil {
 		return
 	}
 
-	fmt.Printf("[AL-AntiSpam] 自动拦截广告贴: postID=%d, UserID=%d, Title=%s\n", postID, post.UserID, post.Title)
+	log.Printf("[AL-AntiSpam] 自动拦截广告贴: postID=%d, UserID=%d, Title=%s", postID, post.UserID, post.Title)
 
 	// 1. 禁言用户 1 天
 	expires := time.Now().AddDate(0, 0, 1)
@@ -657,8 +535,12 @@ func (h *StoryHandler) handleAdPostPunishment(postID uint) {
 	db.DB.Delete(&post)
 
 	// 5. 失效缓存
-	utils.GetCache().Delete(fmt.Sprintf("story:detail:shared:%s", post.Pid))
+	invalidatePostCache(post.Pid)
 }
+
+// 补全 SEO/向量的触发记录单独存放：放在页面缓存里会被爬虫扫过的大量详情页挤掉，
+// 记录丢了就会对同一篇帖子反复调用付费模型
+var metaAttemptLimiter = middleware.NewLimiterSize(1, time.Hour, 20000)
 
 // 浏览量去重：同一 IP 对同一篇帖子 1 小时内只计 1 次。
 // 浏览量计入热度分，不去重的话写个循环刷请求就能把帖子顶上首页
@@ -678,7 +560,7 @@ func (h *StoryHandler) Detail(c *gin.Context) {
 	pid := c.Param("pid")
 
 	// 共享缓存逻辑：不再区分用户
-	cacheKey := fmt.Sprintf("story:detail:shared:%s", pid)
+	cacheKey := postCacheKey(pid)
 	if hData, ok := utils.GetCache().Get(cacheKey).(gin.H); ok {
 		// 即使是缓存，也要增加浏览量
 		if postData, ok := hData["Post"].(models.Post); ok {
@@ -691,7 +573,7 @@ func (h *StoryHandler) Detail(c *gin.Context) {
 	}
 
 	var post models.Post
-	if err := db.DB.Preload("User").Preload("Node").Where("pid = ?", pid).First(&post).Error; err != nil {
+	if err := db.DB.Omit("vector_text").Preload("User").Preload("Node").Where("pid = ?", pid).First(&post).Error; err != nil {
 		Render(c, http.StatusNotFound, "error.html", gin.H{"Error": "文章不存在"})
 		return
 	}
@@ -704,10 +586,9 @@ func (h *StoryHandler) Detail(c *gin.Context) {
 	// 如果 SEO 描述或向量为空，异步生成；同一帖子每小时最多触发一次，
 	// 否则向量服务挂掉时每次缓存过期的访问都会重新调用付费模型
 	if post.SEODescription == "" || post.Embedding == nil || len(post.Embedding.Slice()) == 0 {
-		metaKey := "story:meta-attempt:" + post.Pid
-		if utils.GetCache().Get(metaKey) == nil {
-			utils.GetCache().Set(metaKey, true, time.Hour)
-			go h.asyncGeneratePostMeta(post.ID, post.Title, post.Content, post.SEODescription == "")
+		if metaAttemptLimiter.Allow(post.Pid) {
+			needSEO := post.SEODescription == ""
+			utils.SafeGo("补全帖子元数据", func() { h.asyncGeneratePostMeta(post.ID, post.Title, post.Content, needSEO) })
 		}
 	}
 
@@ -746,9 +627,7 @@ func (h *StoryHandler) Detail(c *gin.Context) {
 	db.DB.Model(&models.Vote{}).Where("post_id = ? AND value = -1", post.ID).Count(&downvoteCount)
 
 	// 注意：在存入缓存的 renderData 中不包含 IsBookmarked，因为它随请求变化
-	// 查询所有节点
-	var nodes []models.Node
-	db.DB.Order("id ASC").Find(&nodes)
+	nodes := allNodes()
 
 	keywords := post.SEOKeywords
 	if keywords == "" {
@@ -770,11 +649,8 @@ func (h *StoryHandler) Detail(c *gin.Context) {
 		description = strings.TrimSpace(description)
 	}
 
-	siteURL := os.Getenv("SITE_URL")
-	if siteURL == "" {
-		siteURL = "https://zhulink.vip"
-	}
-	fullURL := fmt.Sprintf("%s/p/%s", siteURL, post.Pid)
+	siteURL := utils.SiteURL()
+	fullURL := siteURL + "/p/" + post.Pid
 	author := post.User.Username
 	publishedTime := post.CreatedAt.Format(time.RFC3339)
 	modifiedTime := post.UpdatedAt.Format(time.RFC3339)
@@ -864,22 +740,14 @@ func (h *StoryHandler) CreateComment(c *gin.Context) {
 	user := c.MustGet(middleware.CheckUserKey).(*models.User)
 	pid := c.Param("pid")
 
-	// 检查用户状态
-	if user.Status == 2 {
-		// 封禁用户无法发布评论
-		Render(c, http.StatusForbidden, "error.html", gin.H{"Error": "您的账号已被封禁,无法发布评论。"})
-		return
-	}
-
-	// 到期的禁言已在 LoadUser 中解除
-	if user.Status == 1 {
-		Render(c, http.StatusForbidden, "error.html", gin.H{"Error": "您处于禁言状态,暂时无法发布评论。"})
+	if msg := restrictedMsg(user, "发布评论"); msg != "" {
+		Render(c, http.StatusForbidden, "error.html", gin.H{"Error": msg})
 		return
 	}
 
 	// 通过Pid查找文章
 	var post models.Post
-	if err := db.DB.Where("pid = ?", pid).First(&post).Error; err != nil {
+	if err := db.DB.Scopes(models.OmitHeavy).Where("pid = ?", pid).First(&post).Error; err != nil {
 		c.Redirect(http.StatusFound, "/")
 		return
 	}
@@ -896,8 +764,9 @@ func (h *StoryHandler) CreateComment(c *gin.Context) {
 		return
 	}
 
-	// 如果是回复评论，在内容开头拼接回复引用
+	// 如果是回复评论，在内容开头拼接回复引用；通知发给被回复者，否则发给文章作者
 	var parentID *uint
+	notifyUserID, notifyType := post.UserID, models.NotificationTypeCommentPost
 	if parentIDStr != "" {
 		pID, err := strconv.ParseUint(parentIDStr, 10, 32)
 		if err != nil {
@@ -919,6 +788,7 @@ func (h *StoryHandler) CreateComment(c *gin.Context) {
 		// 拼接回复引用：↳ 回复 [#楼层 @用户名](#comment-ID)
 		replyPrefix := fmt.Sprintf("↳ 回复 [#%d @%s](#comment-%d)\n\n", floor, markdownLinkTextEscaper.Replace(parentComment.User.Username), parentComment.ID)
 		content = replyPrefix + content
+		notifyUserID, notifyType = parentComment.UserID, models.NotificationTypeReplyComment
 	}
 
 	comment := models.Comment{
@@ -952,47 +822,27 @@ func (h *StoryHandler) CreateComment(c *gin.Context) {
 	}
 
 	// 主动失效详情页缓存
-	utils.GetCache().Delete(fmt.Sprintf("story:detail:shared:%s", post.Pid))
+	invalidatePostCache(post.Pid)
 
 	// 异步更新帖子 Score（新增评论）
 	services.GetRankingService().ScheduleUpdate(post.ID)
 
 	// 异步增加积分（每天前3条评论）
-	go services.AddDailyLimitedPoints(user.ID, services.PointsCommentCreate, services.ActionCommentCreate, services.DailyCommentLimit)
+	utils.SafeGo("评论积分", func() {
+		_ = services.AddDailyLimitedPoints(user.ID, services.PointsCommentCreate, services.ActionCommentCreate, services.DailyCommentLimit)
+	})
 
-	// Create Notifications
-	go func() {
-		// 如果是回复评论，只通知被回复者
-		if comment.ParentID != nil {
-			var parentComment models.Comment
-			if err := db.DB.Preload("User").First(&parentComment, *comment.ParentID).Error; err == nil {
-				// 不要通知自己
-				if parentComment.UserID != user.ID {
-					notification := models.Notification{
-						UserID:  parentComment.UserID,
-						ActorID: &user.ID,
-						Type:    models.NotificationTypeReplyComment,
-						Reason: fmt.Sprintf("在文章 <a href=\"/p/%s#comment-%d\" target=\"_blank\" class=\"text-moss font-medium hover:underline tracking-tight\">《%s》</a> 中回复了您的评论",
-							post.Pid, comment.ID, html.EscapeString(post.Title)),
-					}
-					// 邮件不再实时发送，由每日评论汇总统一发出
-					db.DB.Create(&notification)
-				}
-			}
-		} else {
-			// 如果是直接评论文章，通知文章作者
-			if post.UserID != user.ID {
-				notification := models.Notification{
-					UserID:  post.UserID,
-					ActorID: &user.ID,
-					Type:    models.NotificationTypeCommentPost,
-					Reason: fmt.Sprintf("在您的文章 <a href=\"/p/%s#comment-%d\" target=\"_blank\" class=\"text-moss font-medium hover:underline tracking-tight\">《%s》</a> 中发布了新的评论",
-						post.Pid, comment.ID, html.EscapeString(post.Title)),
-				}
-				db.DB.Create(&notification)
-			}
+	// 通知被回复者或文章作者（不通知自己）。邮件不实时发送，由每日评论汇总统一发出
+	if notifyUserID != user.ID {
+		reason := fmt.Sprintf("在您的文章 <a href=\"/p/%s#comment-%d\" target=\"_blank\" class=\"text-moss font-medium hover:underline tracking-tight\">《%s》</a> 中发布了新的评论",
+			post.Pid, comment.ID, html.EscapeString(post.Title))
+		if notifyType == models.NotificationTypeReplyComment {
+			reason = fmt.Sprintf("在文章 <a href=\"/p/%s#comment-%d\" target=\"_blank\" class=\"text-moss font-medium hover:underline tracking-tight\">《%s》</a> 中回复了您的评论",
+				post.Pid, comment.ID, html.EscapeString(post.Title))
 		}
-	}()
+		notification := models.Notification{UserID: notifyUserID, ActorID: &user.ID, Type: notifyType, Reason: reason}
+		utils.SafeGo("评论通知", func() { db.DB.Create(&notification) })
+	}
 
 	c.Redirect(http.StatusFound, "/p/"+pid)
 }
@@ -1023,7 +873,7 @@ func (h *StoryHandler) DeleteComment(c *gin.Context) {
 
 	// 主动失效详情页缓存
 	var post models.Post
-	if err := db.DB.First(&post, comment.PostID).Error; err == nil {
+	if err := db.DB.Select("pid").First(&post, comment.PostID).Error; err == nil {
 		invalidatePostCache(post.Pid)
 	}
 
@@ -1059,7 +909,7 @@ func (h *StoryHandler) Delete(c *gin.Context) {
 	pid := c.Param("pid")
 
 	var post models.Post
-	if err := db.DB.Where("pid = ?", pid).First(&post).Error; err != nil {
+	if err := db.DB.Scopes(models.OmitHeavy).Where("pid = ?", pid).First(&post).Error; err != nil {
 		c.Status(http.StatusNotFound)
 		return
 	}
@@ -1073,7 +923,7 @@ func (h *StoryHandler) Delete(c *gin.Context) {
 	db.DB.Unscoped().Delete(&post)
 
 	// 主动失效详情页等相关缓存
-	utils.GetCache().Delete(fmt.Sprintf("story:detail:shared:%s", post.Pid))
+	invalidatePostCache(post.Pid)
 
 	// 异步扣除积分
 	services.AddPointsAsync(user.ID, services.PointsPostDeleted, services.ActionPostDeleted)
@@ -1096,7 +946,7 @@ func (h *StoryHandler) ShowEdit(c *gin.Context) {
 	pid := c.Param("pid")
 
 	var post models.Post
-	if err := db.DB.Where("pid = ?", pid).First(&post).Error; err != nil {
+	if err := db.DB.Omit("vector_text", "embedding").Where("pid = ?", pid).First(&post).Error; err != nil {
 		Render(c, http.StatusNotFound, "error.html", gin.H{"Error": "文章不存在"})
 		return
 	}
@@ -1107,8 +957,7 @@ func (h *StoryHandler) ShowEdit(c *gin.Context) {
 		return
 	}
 
-	var nodes []models.Node
-	db.DB.Order("id ASC").Find(&nodes)
+	nodes := allNodes()
 
 	Render(c, http.StatusOK, "story/edit.html", gin.H{
 		"Title": "编辑文章",
@@ -1125,7 +974,7 @@ func (h *StoryHandler) Update(c *gin.Context) {
 	pid := c.Param("pid")
 
 	var post models.Post
-	if err := db.DB.Where("pid = ?", pid).First(&post).Error; err != nil {
+	if err := db.DB.Scopes(models.OmitHeavy).Where("pid = ?", pid).First(&post).Error; err != nil {
 		Render(c, http.StatusNotFound, "error.html", gin.H{"Error": "文章不存在"})
 		return
 	}
@@ -1137,8 +986,8 @@ func (h *StoryHandler) Update(c *gin.Context) {
 	}
 
 	// 禁言期间不能改帖：否则可以把已有的帖子改成广告，绕过禁言
-	if user.Status == 1 {
-		Render(c, http.StatusForbidden, "error.html", gin.H{"Error": "您处于禁言状态，暂时无法编辑内容。"})
+	if msg := restrictedMsg(user, "编辑内容"); msg != "" {
+		Render(c, http.StatusForbidden, "error.html", gin.H{"Error": msg})
 		return
 	}
 
@@ -1161,8 +1010,7 @@ func (h *StoryHandler) Update(c *gin.Context) {
 	post.Content = content
 	post.NodeID = nodeID
 	renderForm := func(status int, errMsg string) {
-		var nodes []models.Node
-		db.DB.Order("id ASC").Find(&nodes)
+		nodes := allNodes()
 		Render(c, status, "story/edit.html", gin.H{
 			"Error": errMsg,
 			"Post":  post,
@@ -1195,8 +1043,8 @@ func (h *StoryHandler) Update(c *gin.Context) {
 	title = cleanTitle
 
 	// 清掉详情页缓存，并重新生成 SEO/向量、重新做广告检测（防止先发正常内容再改成广告）
-	utils.GetCache().Delete(fmt.Sprintf("story:detail:shared:%s", post.Pid))
-	go h.asyncGeneratePostMeta(post.ID, title, content, true)
+	invalidatePostCache(post.Pid)
+	utils.SafeGo("重新生成帖子元数据", func() { h.asyncGeneratePostMeta(post.ID, title, content, true) })
 
 	c.Redirect(http.StatusFound, "/p/"+pid)
 }

@@ -4,7 +4,6 @@ import (
 	"html"
 	"html/template"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
 
@@ -186,11 +185,7 @@ func isSiteImagePath(p string) bool {
 
 // siteHost 本站域名（取自 SITE_URL），用来识别写成绝对地址的站内链接
 func siteHost() string {
-	raw := os.Getenv("SITE_URL")
-	if raw == "" {
-		raw = "https://zhulink.vip"
-	}
-	u, err := url.Parse(raw)
+	u, err := url.Parse(SiteURL())
 	if err != nil {
 		return ""
 	}

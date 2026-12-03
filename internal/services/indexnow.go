@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"zhulink/internal/utils"
 )
 
 // IndexNowService handles URL submissions to IndexNow API
@@ -27,10 +29,7 @@ var indexNowOnce sync.Once
 // GetIndexNowService returns the singleton instance of IndexNowService
 func GetIndexNowService() *IndexNowService {
 	indexNowOnce.Do(func() {
-		siteURL := os.Getenv("SITE_URL")
-		if siteURL == "" {
-			siteURL = "https://zhulink.vip"
-		}
+		siteURL := utils.SiteURL()
 
 		apiKey := os.Getenv("INDEXNOW_API_KEY")
 		keyLocation := ""
@@ -69,7 +68,7 @@ func (s *IndexNowService) SubmitURL(postPid string) {
 	}
 
 	// Execute in goroutine to avoid blocking the main flow
-	go func() {
+	utils.SafeGo("IndexNow 提交", func() {
 		s.semaphore <- struct{}{}
 		defer func() { <-s.semaphore }()
 
@@ -105,5 +104,5 @@ func (s *IndexNowService) SubmitURL(postPid string) {
 		} else {
 			log.Printf("[IndexNow] API returned non-200 status: %s", resp.Status)
 		}
-	}()
+	})
 }

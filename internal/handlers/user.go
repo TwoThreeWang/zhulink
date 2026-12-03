@@ -118,7 +118,7 @@ func (h *UserHandler) Profile(c *gin.Context) {
 
 	if tab == "posts" {
 		// 查询用户发布的文章
-		db.DB.Preload("Node").
+		db.DB.Scopes(models.OmitHeavy).Preload("Node").
 			Preload("User").
 			Where("user_id = ?", user.ID).
 			Order("created_at DESC").
@@ -127,7 +127,7 @@ func (h *UserHandler) Profile(c *gin.Context) {
 		fillPostCounts(posts)
 	} else if tab == "comments" {
 		// 查询用户的评论
-		db.DB.Preload("Post").
+		db.DB.Preload("Post", models.OmitHeavy).
 			Preload("User").
 			Where("user_id = ?", user.ID).
 			Order("created_at DESC").
@@ -142,7 +142,7 @@ func (h *UserHandler) Profile(c *gin.Context) {
 		}
 		// 查询用户收藏的文章
 		var bookmarks []models.Bookmark
-		db.DB.Preload("Post").
+		db.DB.Preload("Post", models.OmitHeavy).
 			Preload("Post.Node").
 			Preload("Post.User").
 			Where("user_id = ?", user.ID).
@@ -156,7 +156,7 @@ func (h *UserHandler) Profile(c *gin.Context) {
 		fillPostCounts(bookmarkedPosts)
 	}
 
-	profileURL := fmt.Sprintf("%s/u/%d", getSiteURL(), user.ID)
+	profileURL := fmt.Sprintf("%s/u/%d", utils.SiteURL(), user.ID)
 	fullURL := profileURL
 	if tab == "comments" {
 		fullURL += "?tab=comments"
@@ -369,6 +369,7 @@ func (h *UserHandler) UpdateSettings(c *gin.Context) {
 	// 校验不通过时回到设置页并显示原因
 	fail := func(status int, errMsg string) {
 		Render(c, status, "dashboard/settings.html", gin.H{
+			"Title":        "设置",
 			"Error":        errMsg,
 			"User":         user,
 			"CommonEmojis": utils.GetCommonEmojis(),
@@ -409,21 +410,13 @@ func (h *UserHandler) UpdateSettings(c *gin.Context) {
 	if email != "" && email != normalizeEmail(user.Email) {
 		// 否则拿到会话的人可以改掉邮箱，再走"忘记密码"永久夺走账号
 		if !passwordValid {
-			Render(c, http.StatusBadRequest, "dashboard/settings.html", gin.H{
-				"Error":        "修改邮箱需要填写正确的原密码",
-				"User":         user,
-				"CommonEmojis": utils.GetCommonEmojis(),
-			})
+			fail(http.StatusBadRequest, "修改邮箱需要填写正确的原密码")
 			return
 		}
 		// 检查邮箱是否已被使用
 		var existingUser models.User
 		if err := db.DB.Where("LOWER(email) = ? AND id != ?", email, user.ID).First(&existingUser).Error; err == nil {
-			Render(c, http.StatusBadRequest, "dashboard/settings.html", gin.H{
-				"Error":        "该邮箱已被使用",
-				"User":         user,
-				"CommonEmojis": utils.GetCommonEmojis(),
-			})
+			fail(http.StatusBadRequest, "该邮箱已被使用")
 			return
 		}
 		if !services.ValidEmailAddress(email) {
@@ -431,11 +424,7 @@ func (h *UserHandler) UpdateSettings(c *gin.Context) {
 			return
 		}
 		if !services.EmailDomainAcceptsMail(email) {
-			Render(c, http.StatusBadRequest, "dashboard/settings.html", gin.H{
-				"Error":        services.ErrEmailDomain.Error(),
-				"User":         user,
-				"CommonEmojis": utils.GetCommonEmojis(),
-			})
+			fail(http.StatusBadRequest, services.ErrEmailDomain.Error())
 			return
 		}
 		// 不直接改：所有校验通过后再给新邮箱发验证码
@@ -468,30 +457,18 @@ func (h *UserHandler) UpdateSettings(c *gin.Context) {
 	// 如果要修改密码
 	if newPassword != "" {
 		if len(newPassword) < 6 {
-			Render(c, http.StatusBadRequest, "dashboard/settings.html", gin.H{
-				"Error":        "新密码至少6位",
-				"User":         user,
-				"CommonEmojis": utils.GetCommonEmojis(),
-			})
+			fail(http.StatusBadRequest, "新密码至少6位")
 			return
 		}
 
 		if !passwordValid {
-			Render(c, http.StatusBadRequest, "dashboard/settings.html", gin.H{
-				"Error":        "原密码错误",
-				"User":         user,
-				"CommonEmojis": utils.GetCommonEmojis(),
-			})
+			fail(http.StatusBadRequest, "原密码错误")
 			return
 		}
 
 		hash, err := utils.HashPassword(newPassword)
 		if err != nil {
-			Render(c, http.StatusInternalServerError, "dashboard/settings.html", gin.H{
-				"Error":        "系统错误",
-				"User":         user,
-				"CommonEmojis": utils.GetCommonEmojis(),
-			})
+			fail(http.StatusInternalServerError, "系统错误")
 			return
 		}
 		updates["password"] = hash
@@ -502,22 +479,14 @@ func (h *UserHandler) UpdateSettings(c *gin.Context) {
 	// 放在所有校验之后计数，表单其他项填错不会白白占掉发信次数
 	uid := strconv.FormatUint(uint64(user.ID), 10)
 	if pendingEmail != "" && (!emailChangeMinuteLimiter.Allow(uid) || !emailChangeDayLimiter.Allow(uid)) {
-		Render(c, http.StatusTooManyRequests, "dashboard/settings.html", gin.H{
-			"Error":        "邮箱验证码发送太频繁，请稍后再试",
-			"User":         user,
-			"CommonEmojis": utils.GetCommonEmojis(),
-		})
+		fail(http.StatusTooManyRequests, "邮箱验证码发送太频繁，请稍后再试")
 		return
 	}
 
 	// 执行更新
 	if len(updates) > 0 {
 		if err := db.DB.Model(&user).Updates(updates).Error; err != nil {
-			Render(c, http.StatusInternalServerError, "dashboard/settings.html", gin.H{
-				"Error":        "更新失败",
-				"User":         user,
-				"CommonEmojis": utils.GetCommonEmojis(),
-			})
+			fail(http.StatusInternalServerError, "更新失败")
 			return
 		}
 	}

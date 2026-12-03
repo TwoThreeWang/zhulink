@@ -5,7 +5,6 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -26,18 +25,9 @@ func NewSEOHandler() *SEOHandler {
 	return &SEOHandler{}
 }
 
-// getSiteURL 从环境变量获取网站URL,如果未设置则使用默认值
-func getSiteURL() string {
-	siteURL := os.Getenv("SITE_URL")
-	if siteURL == "" {
-		siteURL = "https://zhulink.vip"
-	}
-	return siteURL
-}
-
 // RobotsTxt 返回robots.txt内容(备用,优先使用静态文件)
 func (h *SEOHandler) RobotsTxt(c *gin.Context) {
-	siteURL := getSiteURL()
+	siteURL := utils.SiteURL()
 	content := fmt.Sprintf(`User-agent: *
 Allow: /
 
@@ -65,7 +55,7 @@ Sitemap: %s/sitemap.xml
 
 // SitemapIndex 动态生成 sitemap index。
 func (h *SEOHandler) SitemapIndex(c *gin.Context) {
-	siteURL := getSiteURL()
+	siteURL := utils.SiteURL()
 	now := time.Now().Format("2006-01-02")
 
 	var postCount int64
@@ -98,7 +88,7 @@ func (h *SEOHandler) SitemapIndex(c *gin.Context) {
 
 // SitemapStaticXML 生成公共静态页和节点页 sitemap。
 func (h *SEOHandler) SitemapStaticXML(c *gin.Context) {
-	siteURL := getSiteURL()
+	siteURL := utils.SiteURL()
 	now := time.Now().Format("2006-01-02")
 
 	var xml strings.Builder
@@ -130,8 +120,7 @@ func (h *SEOHandler) SitemapStaticXML(c *gin.Context) {
   </url>
 `, siteURL, now))
 
-	var nodes []models.Node
-	db.DB.Find(&nodes)
+	nodes := allNodes()
 
 	// 一次性查询每个节点的最新文章更新时间，避免 N+1
 	type nodeLatest struct {
@@ -171,7 +160,7 @@ func (h *SEOHandler) SitemapStaticXML(c *gin.Context) {
 
 // SitemapPostsXML 生成可索引帖子 sitemap 分片。
 func (h *SEOHandler) SitemapPostsXML(c *gin.Context) {
-	siteURL := getSiteURL()
+	siteURL := utils.SiteURL()
 	pageStr := strings.TrimSuffix(c.Param("page"), ".xml")
 	page, err := strconv.Atoi(pageStr)
 	if err != nil || page < 1 {
@@ -181,6 +170,7 @@ func (h *SEOHandler) SitemapPostsXML(c *gin.Context) {
 
 	var posts []models.Post
 	indexablePostsQuery().
+		Select("pid", "created_at", "updated_at").
 		Order("created_at DESC").
 		Offset((page - 1) * sitemapPostPageSize).
 		Limit(sitemapPostPageSize).
@@ -232,12 +222,12 @@ func indexablePostsQuery() *gorm.DB {
 
 // RSSFeed 生成RSS 2.0 feed
 func (h *SEOHandler) RSSFeed(c *gin.Context) {
-	siteURL := getSiteURL()
+	siteURL := utils.SiteURL()
 	now := time.Now()
 
 	// 查询最新20篇文章
 	var posts []models.Post
-	db.DB.Preload("User").Preload("Node").Order("created_at DESC").Limit(20).Find(&posts)
+	db.DB.Omit("vector_text", "embedding").Preload("User").Preload("Node").Order("created_at DESC").Limit(20).Find(&posts)
 
 	// 构建RSS XML
 	rss := `<?xml version="1.0" encoding="UTF-8"?>

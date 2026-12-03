@@ -58,6 +58,9 @@ var allowedImageTypes = map[string]bool{
 // imgurIDPattern Imgur 图片 ID 只有字母数字；不校验的话 id 里的 ../ 会被拼进上游地址
 var imgurIDPattern = regexp.MustCompile(`^[A-Za-z0-9]{5,12}$`)
 
+// imageCacheControl 代理图片的缓存策略：内容不可变，缓存一年
+const imageCacheControl = "public, max-age=31536000, immutable"
+
 var proxyImageExts = map[string]bool{".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true}
 
 // imgurClient 不跟随跳转：Imgur 对已删除的图片会 302 到别的地址，只转发 i.imgur.com 直接返回的内容
@@ -77,8 +80,8 @@ func (h *ImageHandler) Upload(c *gin.Context) {
 		c.JSON(status, gin.H{"success": false, "error": msg})
 	}
 
-	if user.Status != 0 {
-		fail(http.StatusForbidden, "您处于禁言状态，暂时无法上传图片")
+	if msg := restrictedMsg(user, "上传图片"); msg != "" {
+		fail(http.StatusForbidden, msg)
 		return
 	}
 
@@ -147,11 +150,11 @@ func (h *ImageHandler) Proxy(c *gin.Context) {
 		return
 	}
 
-	// 防盗链检测：使用 Sec-Fetch-* 头部
+	// 防盗链检测：使用 Sec-Fetch-* 头部。提醒图标记 no-store，CDN 不会把它缓存成这张图片的内容。
+	// 图片本身会被 CDN 缓存，缓存命中的请求不会回源到这里，所以完整的防盗链要在 CDN 上配置
 	if !isAllowedRequest(c) {
-		// 返回盗链提醒 SVG
 		c.Header("Content-Type", "image/svg+xml")
-		c.Header("Cache-Control", "no-cache, no-store, must-revalidate")
+		c.Header("Cache-Control", "no-store")
 		c.String(http.StatusOK, hotlinkSVG)
 		return
 	}
@@ -190,9 +193,9 @@ func (h *ImageHandler) Proxy(c *gin.Context) {
 	}
 	c.Header("Content-Type", contentType)
 
-	// 缓存控制：缓存 7 天
-	c.Header("Cache-Control", "public, max-age=604800")
-	c.Header("Vary", "Sec-Fetch-Site, Sec-Fetch-Mode")
+	// Imgur 的图片 ID 对应的内容永远不变，浏览器和任何 CDN 都可以缓存一年。
+	// 不能加 Vary: Sec-Fetch-*：多数 CDN 遇到这类 Vary 就不复用缓存，每次都回源
+	c.Header("Cache-Control", imageCacheControl)
 
 	// 流式复制响应，限制最大字节数
 	c.Status(http.StatusOK)

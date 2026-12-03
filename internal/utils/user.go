@@ -28,7 +28,6 @@ func GetDaysSinceJoined(createdAt time.Time) int {
 
 // GetRandomEmoji 返回一个随机 emoji 用于默认头像
 func GetRandomEmoji() string {
-	rand.Seed(time.Now().UnixNano())
 	emojis := []string{"🌱", "🌿", "🍃", "🌾", "🎋", "🎍", "🌲", "🌳", "🐼", "🦊", "🐨", "🐸"}
 	return emojis[rand.Intn(len(emojis))]
 }

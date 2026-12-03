@@ -47,7 +47,7 @@ func InitGoogleOAuth() {
 		Endpoint: google.Endpoint,
 	}
 
-	go clearGoogleIDPasswords()
+	utils.SafeGo("清理旧版 Google 密码", clearGoogleIDPasswords)
 }
 
 // clearGoogleIDPasswords 旧版 Google 注册把 GoogleID 当密码，GoogleID 可被公开工具查到，

@@ -4,7 +4,6 @@ import (
 	crand "crypto/rand"
 	"math/big"
 	"math/rand"
-	"time"
 )
 
 const letterBytes = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -13,10 +12,6 @@ const (
 	letterIdxMask = 1<<letterIdxBits - 1 // All 1-bits, as many as letterIdxBits
 	letterIdxMax  = 63 / letterIdxBits   // # of letter indices fitting in 63 bits
 )
-
-func init() {
-	rand.Seed(time.Now().UnixNano())
-}
 
 // RandStringBytesMaskImpr generates a random string of length n using letters only (a-zA-Z)
 // This implementation uses bit masking for improved performance

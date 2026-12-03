@@ -14,7 +14,6 @@ type Comment struct {
 	ParentID  *uint     `gorm:"index" json:"parent_id"` // Nullable for top-level comments
 	Parent    *Comment  `gorm:"constraint:OnUpdate:CASCADE,OnDelete:CASCADE;" json:"parent"`
 	Content   string    `gorm:"type:text;not null" json:"content"`
-	Score     int       `gorm:"default:0" json:"score"`
+	Score     int       `gorm:"default:0" json:"score"` // 赞减踩（含发布时的 1 分），个人主页评论列表显示
 	CreatedAt time.Time `json:"created_at"`
-	// No UpdatedAt usually for comments in HN style, but good to have generally? Detailed requirement didn't specify, but I'll add if standard. User req said: CreatedAt. (No DeletedAt field). I will skip UpdatedAt to be strictly adhering to schema description unless necessary.
 }

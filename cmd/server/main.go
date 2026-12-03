@@ -60,9 +60,8 @@ func main() {
 	// 启动每日评论汇总邮件任务
 	services.StartCommentDigest(mainCtx)
 
-	// 启动文章分数定时更新任务
-	rankingSvc.StartScheduledScoreUpdate(mainCtx) // 启动时一次，之后每小时一次
-	log.Println("文章分数定时任务已启动: 每小时更新")
+	// 启动文章分数定时更新任务：启动时一次，之后每 10 分钟一次
+	rankingSvc.StartScheduledScoreUpdate(mainCtx)
 
 	// Initialize Gin
 	r := gin.Default()
@@ -71,6 +70,9 @@ func main() {
 	if err := r.SetTrustedProxies([]string{"127.0.0.1", "::1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"}); err != nil {
 		log.Fatalf("set trusted proxies: %v", err)
 	}
+	// 经过 CDN 时，真实访客 IP 由 RealClientIP 校验后写进内部头，c.ClientIP() 优先读它
+	r.TrustedPlatform = middleware.ClientIPHeader
+	r.Use(middleware.RealClientIP(middleware.CDNConfigFromEnv()))
 
 	// Setup Sessions
 	authKey := loadSessionKey("SESSION_AUTH_KEY", 64)
@@ -342,20 +344,15 @@ func loadTemplates(templatesDir string) multitemplate.Renderer {
 // staticCacheMiddleware 为静态资源添加缓存头
 func staticCacheMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		path := c.Request.URL.Path
-
-		// 只处理静态资源路径
-		if strings.HasPrefix(path, "/static/") {
-			// 检查是否带版本号（如 style.css?v=4）
-			if c.Query("v") != "" || strings.Contains(path, ".") {
-				// 带版本号的资源：缓存 1 年
+		if strings.HasPrefix(c.Request.URL.Path, "/static/") {
+			if c.Query("v") != "" {
+				// asset 函数生成的带内容哈希地址：内容一变地址就变，可以缓存 1 年
 				c.Header("Cache-Control", "public, max-age=31536000, immutable")
 			} else {
-				// 无版本号：缓存 1 天
+				// 直接引用的地址（如 logo.svg）：文件更新后地址不变，只缓存 1 天
 				c.Header("Cache-Control", "public, max-age=86400")
 			}
 		}
-
 		c.Next()
 	}
 }

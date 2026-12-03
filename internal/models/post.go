@@ -50,3 +50,9 @@ func (p Post) SafeURL() string {
 	}
 	return ""
 }
+
+// OmitHeavy 跳过帖子行里体积最大、只有详情页和向量计算才用到的列：正文、向量文本、768 维向量。
+// 列表、权限判断等只需要元数据的查询都应加上：db.DB.Scopes(models.OmitHeavy) 或 Preload("Post", models.OmitHeavy)
+func OmitHeavy(db *gorm.DB) *gorm.DB {
+	return db.Omit("content", "vector_text", "embedding")
+}

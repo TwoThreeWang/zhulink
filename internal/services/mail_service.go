@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"zhulink/internal/utils"
 )
 
 type MailService struct {
@@ -59,7 +61,7 @@ func (s *MailService) sendAsyncWithHeaders(to []string, subject string, body str
 	// 标题里拼了用户名和文章标题：去掉换行防止注入邮件头，再按 RFC 2047 编码中文和 emoji
 	subject = mime.QEncoding.Encode("utf-8", strings.NewReplacer("\r", "", "\n", "").Replace(subject))
 
-	go func() {
+	utils.SafeGo("发送邮件", func() {
 		// 排队发送：每日汇总会一次性产生很多封邮件，同时开太多 SMTP 连接会被发信服务限流或拒绝
 		mailSlots <- struct{}{}
 		defer func() { <-mailSlots }()
@@ -93,7 +95,7 @@ func (s *MailService) sendAsyncWithHeaders(to []string, subject string, body str
 		} else {
 			log.Printf("✅ Email sent to %v: %s", to, subject)
 		}
-	}()
+	})
 }
 
 func (s *MailService) parseTemplate(templateName string, data interface{}) (string, error) {

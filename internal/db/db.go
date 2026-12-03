@@ -37,10 +37,12 @@ func Init() {
 	if err != nil {
 		log.Printf("Failed to get underlying sql.DB: %v", err)
 	} else {
-		sqlDB.SetMaxOpenConns(100)          // 最大打开连接数
-		sqlDB.SetMaxIdleConns(10)           // 最大空闲连接数
-		sqlDB.SetConnMaxLifetime(time.Hour) // 连接最大存活时间
-		log.Println("Database connection pool configured: MaxOpen=100, MaxIdle=10, MaxLifetime=1h")
+		// 单实例 20 个连接足够；上限留给 Postgres 的其他客户端（默认 max_connections=100）。
+		// 空闲连接数和上限一致，流量突增时不用反复新建连接
+		sqlDB.SetMaxOpenConns(20)
+		sqlDB.SetMaxIdleConns(20)
+		sqlDB.SetConnMaxIdleTime(10 * time.Minute)
+		sqlDB.SetConnMaxLifetime(time.Hour)
 	}
 
 	// Auto Migrate

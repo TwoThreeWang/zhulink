@@ -5,8 +5,8 @@ import "testing"
 func TestSearchTotalPages(t *testing.T) {
 	cases := map[int64]int{0: 1, 1: 1, 30: 1, 31: 2, 60: 2, 61: 3}
 	for total, want := range cases {
-		if got := searchTotalPages(total); got != want {
-			t.Errorf("searchTotalPages(%d) = %d, want %d", total, got, want)
+		if got := totalPagesFor(total); got != want {
+			t.Errorf("totalPagesFor(%d) = %d, want %d", total, got, want)
 		}
 	}
 }

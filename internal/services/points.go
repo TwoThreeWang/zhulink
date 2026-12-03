@@ -6,6 +6,7 @@ import (
 	"time"
 	"zhulink/internal/db"
 	"zhulink/internal/models"
+	"zhulink/internal/utils"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -107,9 +108,9 @@ func AddDailyLimitedPoints(userID uint, amount int, action string, dailyLimit in
 
 // AddPointsAsync 异步添加积分（在 goroutine 中调用）
 func AddPointsAsync(userID uint, amount int, action string) {
-	go func() {
+	utils.SafeGo("异步积分", func() {
 		_ = AddPoints(userID, amount, action)
-	}()
+	})
 }
 
 // getTodayRange 获取今日的开始和结束时间

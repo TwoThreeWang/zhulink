@@ -43,7 +43,7 @@ func (h *AdminHandler) ToggleTop(c *gin.Context) {
 
 	pid := c.Param("pid")
 	var post models.Post
-	if err := db.DB.Where("pid = ?", pid).First(&post).Error; err != nil {
+	if err := db.DB.Scopes(models.OmitHeavy).Where("pid = ?", pid).First(&post).Error; err != nil {
 		c.Status(http.StatusNotFound)
 		return
 	}
@@ -129,7 +129,7 @@ func (h *AdminHandler) PunishUser(c *gin.Context) {
 	}
 
 	// 发送通知给被惩罚用户
-	go func() {
+	utils.SafeGo("惩罚通知", func() {
 		var notificationReason string
 		if status == 1 {
 			// 禁言
@@ -161,7 +161,7 @@ func (h *AdminHandler) PunishUser(c *gin.Context) {
 			Reason: notificationReason,
 		}
 		db.DB.Create(&notification)
-	}()
+	})
 
 	c.Header("HX-Refresh", "true")
 	c.Status(http.StatusOK)
@@ -176,7 +176,7 @@ func (h *AdminHandler) AdminDeletePost(c *gin.Context) {
 
 	pid := c.Param("pid")
 	var post models.Post
-	if err := db.DB.Where("pid = ?", pid).First(&post).Error; err != nil {
+	if err := db.DB.Scopes(models.OmitHeavy).Where("pid = ?", pid).First(&post).Error; err != nil {
 		c.Status(http.StatusNotFound)
 		return
 	}
@@ -209,7 +209,7 @@ func (h *AdminHandler) ShowRestoreAIBlockedPost(c *gin.Context) {
 	}
 
 	var post models.Post
-	if err := db.DB.Unscoped().Preload("User").Where("pid = ?", c.Param("pid")).First(&post).Error; err != nil {
+	if err := db.DB.Unscoped().Scopes(models.OmitHeavy).Preload("User").Where("pid = ?", c.Param("pid")).First(&post).Error; err != nil {
 		Render(c, http.StatusNotFound, "error.html", gin.H{"Error": "文章不存在或无法恢复"})
 		return
 	}
@@ -263,7 +263,7 @@ func (h *AdminHandler) RestoreAIBlockedPost(c *gin.Context) {
 	}
 	db.DB.Create(&notification)
 
-	utils.GetCache().Delete("story:detail:shared:" + post.Pid)
+	invalidatePostCache(post.Pid)
 
 	c.Redirect(http.StatusFound, "/p/"+post.Pid)
 }
@@ -321,7 +321,7 @@ func (h *AdminHandler) AdminDeleteComment(c *gin.Context) {
 	cid := c.Param("cid")
 	var comment models.Comment
 	// 预加载 Post 信息以获取文章链接
-	if err := db.DB.Preload("Post").Where("cid = ?", cid).First(&comment).Error; err != nil {
+	if err := db.DB.Preload("Post", models.OmitHeavy).Where("cid = ?", cid).First(&comment).Error; err != nil {
 		c.Status(http.StatusNotFound)
 		return
 	}

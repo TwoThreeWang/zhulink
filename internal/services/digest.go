@@ -18,6 +18,7 @@ import (
 
 	"zhulink/internal/db"
 	"zhulink/internal/models"
+	"zhulink/internal/utils"
 )
 
 // 每日评论汇总：每天固定时间，把过去 24 小时内收到、发送时仍未读的评论通知合并成一封邮件。
@@ -55,14 +56,6 @@ func nextDigestTime(now time.Time, hour int) time.Time {
 	return t
 }
 
-// digestSiteURL 邮件里的链接必须是绝对地址；没配置 SITE_URL 时用默认域名，和页面渲染保持一致
-func digestSiteURL() string {
-	if siteURL := strings.TrimRight(os.Getenv("SITE_URL"), "/"); siteURL != "" {
-		return siteURL
-	}
-	return "https://zhulink.vip"
-}
-
 // StartCommentDigest 启动每日评论汇总定时任务
 func StartCommentDigest(ctx context.Context) {
 	hour := digestHour()
@@ -74,7 +67,10 @@ func StartCommentDigest(ctx context.Context) {
 				return
 			case <-time.After(time.Until(next)):
 				// 窗口用计划时刻而不是实际醒来的时刻，保证相邻两天的窗口首尾相接
-				SendCommentDigests(next.Add(-24*time.Hour), next)
+				func() {
+					defer utils.RecoverPanic("评论汇总")
+					SendCommentDigests(next.Add(-24*time.Hour), next)
+				}()
 			}
 		}
 	}()
@@ -112,7 +108,7 @@ func SendCommentDigests(from, to time.Time) {
 	var users []models.User
 	db.DB.Where("id IN ?", userIDs).Find(&users)
 	mail := NewMailService()
-	siteURL := digestSiteURL()
+	siteURL := utils.SiteURL()
 	for _, u := range users {
 		list := byUser[u.ID]
 		items := make([]DigestItem, 0, digestMaxItems)
@@ -206,7 +202,7 @@ func signUnsubscribe(userID uint) string {
 
 // DigestUnsubscribeURL 邮件里的一键退订链接
 func DigestUnsubscribeURL(userID uint) string {
-	return digestSiteURL() + "/unsubscribe?u=" + strconv.FormatUint(uint64(userID), 10) + "&s=" + signUnsubscribe(userID)
+	return utils.SiteURL() + "/unsubscribe?u=" + strconv.FormatUint(uint64(userID), 10) + "&s=" + signUnsubscribe(userID)
 }
 
 // VerifyUnsubscribe 校验退订链接，返回用户 ID

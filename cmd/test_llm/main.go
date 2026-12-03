@@ -6,7 +6,6 @@
 //
 // 测试内容:
 //   - 检查 CF Gateway 配置是否正确
-//   - 测试 GenerateSummary 接口（摘要生成）
 //   - 测试 GenerateSEOMetadata 接口（SEO 元数据生成）
 //
 // 未配置 CF Gateway 时会自动回退到原 LLM 接口（LLM_BASE_URL / LLM_TOKEN）
@@ -47,23 +46,11 @@ func main() {
 
 	llm := services.GetLLMService()
 
-	// 测试 GenerateSummary
-	fmt.Println("=== 测试 GenerateSummary ===")
-	start := time.Now()
-	summary, err := llm.GenerateSummary("Go 1.22 发布", "Go 1.22 带来了 range over integers 和新的 for 循环语义。")
-	elapsed := time.Since(start)
-	if err != nil {
-		fmt.Printf("失败: %v (耗时 %v)\n", err, elapsed)
-	} else {
-		fmt.Printf("成功 (耗时 %v)\n", elapsed)
-		fmt.Printf("结果: %s\n\n", truncate(summary, 200))
-	}
-
 	// 测试 GenerateSEOMetadata
 	fmt.Println("=== 测试 GenerateSEOMetadata ===")
-	start = time.Now()
+	start := time.Now()
 	seo, err := llm.GenerateSEOMetadata("Go 1.22 发布", "Go 1.22 带来了 range over integers 和新的 for 循环语义。")
-	elapsed = time.Since(start)
+	elapsed := time.Since(start)
 	if err != nil {
 		fmt.Printf("失败: %v (耗时 %v)\n", err, elapsed)
 	} else {
@@ -78,12 +65,4 @@ func maskToken(token string) string {
 		return "***"
 	}
 	return token[:4] + "****" + token[len(token)-4:]
-}
-
-func truncate(s string, maxLen int) string {
-	runes := []rune(s)
-	if len(runes) <= maxLen {
-		return s
-	}
-	return string(runes[:maxLen]) + "..."
 }

@@ -15,6 +15,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type VoteHandler struct{}
@@ -23,346 +24,184 @@ func NewVoteHandler() *VoteHandler {
 	return &VoteHandler{}
 }
 
-const downvoteMinPoints = 10 // 和发帖门槛一致
+const (
+	downvoteMinPoints   = 10 // 和发帖门槛一致
+	downvoteHourlyLimit = 20 // 每个用户每小时最多踩 20 次
+)
 
 var (
-	// 每个用户每小时最多踩 20 次
-	downvoteLimiter = middleware.NewLimiter(20, time.Hour)
+	downvoteLimiter = middleware.NewLimiter(downvoteHourlyLimit, time.Hour)
 	// 每个用户 10 分钟内最多举报 5 次（每次举报都会给所有管理员发通知）
 	reportLimiter = middleware.NewLimiter(5, 10*time.Minute)
 )
 
-// voteTarget 解析并校验投票/举报对象：类型必须是 post 或 comment，对应的记录必须存在。
+// voteItem 投票/举报的对象。帖子和评论都换算出所属帖子，用于清缓存、重算分数和拼链接
+type voteItem struct {
+	Type     string // "post" 或 "comment"
+	ID       uint
+	PostID   uint
+	Pid      string
+	Title    string // 只有帖子有
+	AuthorID uint
+}
+
+// loadVoteItem 解析并校验投票/举报对象：类型必须是 post 或 comment，对应的记录必须存在。
 // 不通过时已写好响应，调用方直接 return
-func voteTarget(c *gin.Context, itemType string) (uint, bool) {
+func loadVoteItem(c *gin.Context) (voteItem, bool) {
+	item := voteItem{Type: c.Param("type")}
 	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
-	if err != nil || (itemType != "post" && itemType != "comment") {
+	if err != nil || (item.Type != "post" && item.Type != "comment") {
 		c.Status(http.StatusBadRequest)
-		return 0, false
+		return item, false
 	}
-	var count int64
-	if itemType == "post" {
-		db.DB.Model(&models.Post{}).Where("id = ?", uint(id)).Count(&count)
+	item.ID = uint(id)
+
+	if item.Type == "post" {
+		var post models.Post
+		err = db.DB.Select("id", "pid", "title", "user_id").First(&post, item.ID).Error
+		item.PostID, item.Pid, item.Title, item.AuthorID = post.ID, post.Pid, post.Title, post.UserID
 	} else {
-		db.DB.Model(&models.Comment{}).Where("id = ?", uint(id)).Count(&count)
+		var comment models.Comment
+		err = db.DB.Select("id", "post_id", "user_id").
+			Preload("Post", func(d *gorm.DB) *gorm.DB { return d.Select("id", "pid") }).
+			First(&comment, item.ID).Error
+		item.PostID, item.Pid, item.AuthorID = comment.PostID, comment.Post.Pid, comment.UserID
 	}
-	if count == 0 {
+	if err != nil {
 		c.Status(http.StatusNotFound)
-		return 0, false
+		return item, false
 	}
-	return uint(id), true
+	return item, true
 }
 
-// Vote handles upvote logic
+// countVotes 对象当前的点赞（value=1）或点踩（value=-1）数
+func countVotes(item voteItem, value int) int64 {
+	var n int64
+	db.DB.Model(&models.Vote{}).Where(item.Type+"_id = ? AND value = ?", item.ID, value).Count(&n)
+	return n
+}
+
+// Vote 点赞
 func (h *VoteHandler) Vote(c *gin.Context) {
-	user, exists := c.Get(middleware.CheckUserKey)
-	if !exists {
-		// HTMX should handle redirect or show login modal. For now, 401.
-		c.Header("HX-Redirect", "/login")
-		c.Status(http.StatusOK)
-		return
-	}
-	currentUser := user.(*models.User)
-
-	itemType := c.Param("type") // "post" or "comment"
-	uID, ok := voteTarget(c, itemType)
-	if !ok {
-		return
-	}
-
-	tx := db.DB.Begin()
-
-	query := tx.Where("user_id = ?", currentUser.ID)
-
-	if itemType == "post" {
-		query = query.Where("post_id = ?", uID)
-	} else {
-		query = query.Where("comment_id = ?", uID)
-	}
-
-	// Check if already voted
-	var existingVote models.Vote
-	if err := query.First(&existingVote).Error; err == nil {
-		// Already voted - return current upvote count
-		tx.Rollback()
-		var upvotes int64
-		if itemType == "post" {
-			db.DB.Model(&models.Vote{}).Where("post_id = ? AND value = 1", uID).Count(&upvotes)
-		} else {
-			db.DB.Model(&models.Vote{}).Where("comment_id = ? AND value = 1", uID).Count(&upvotes)
-		}
-		c.String(http.StatusOK, fmt.Sprintf("%d", upvotes))
-		return
-	}
-
-	// Create vote
-	newVote := models.Vote{
-		UserID: currentUser.ID,
-		Value:  1,
-	}
-	if itemType == "post" {
-		newVote.PostID = &uID
-	} else {
-		newVote.CommentID = &uID
-	}
-
-	if err := tx.Create(&newVote).Error; err != nil {
-		tx.Rollback()
-		c.Status(http.StatusInternalServerError)
-		return
-	}
-
-	// Update score (用于排序算法，Score 仍继续更新)
-	if itemType == "post" {
-		// Increment Post Score (用于排序算法)
-		if err := tx.Model(&models.Post{}).Where("id = ?", uID).UpdateColumn("score", gorm.Expr("score + ?", 1)).Error; err != nil {
-			tx.Rollback()
-			c.Status(http.StatusInternalServerError)
-			return
-		}
-	} else {
-		// Increment Comment Score (用于排序算法)
-		if err := tx.Model(&models.Comment{}).Where("id = ?", uID).UpdateColumn("score", gorm.Expr("score + ?", 1)).Error; err != nil {
-			tx.Rollback()
-			c.Status(http.StatusInternalServerError)
-			return
-		}
-	}
-
-	tx.Commit()
-
-	// 主动失效详情页缓存
-	go func() {
-		var postPid string
-		if itemType == "post" {
-			var post models.Post
-			if err := db.DB.First(&post, uID).Error; err == nil {
-				postPid = post.Pid
-			}
-		} else {
-			var comment models.Comment
-			if err := db.DB.Preload("Post").First(&comment, uID).Error; err == nil {
-				postPid = comment.Post.Pid
-			}
-		}
-		if postPid != "" {
-			utils.GetCache().Delete(fmt.Sprintf("story:detail:shared:%s", postPid))
-		}
-	}()
-
-	// 异步更新帖子 Score
-	if itemType == "post" {
-		services.GetRankingService().ScheduleUpdate(uID)
-	}
-
-	// 异步给内容作者增加积分
-	go func() {
-		var authorID uint
-		if itemType == "post" {
-			var post models.Post
-			if err := db.DB.First(&post, uID).Error; err == nil {
-				authorID = post.UserID
-			}
-			if authorID != 0 && authorID != currentUser.ID {
-				services.AddPoints(authorID, services.PointsPostLiked, services.ActionPostLiked)
-			}
-		} else {
-			var comment models.Comment
-			if err := db.DB.First(&comment, uID).Error; err == nil {
-				authorID = comment.UserID
-			}
-			if authorID != 0 && authorID != currentUser.ID {
-				services.AddPoints(authorID, services.PointsCommentLiked, services.ActionCommentLiked)
-			}
-		}
-	}()
-
-	// 返回点赞数（统计 Vote 表，而非 Post.Score）
-	var upvotes int64
-	if itemType == "post" {
-		db.DB.Model(&models.Vote{}).Where("post_id = ? AND value = 1", uID).Count(&upvotes)
-	} else {
-		db.DB.Model(&models.Vote{}).Where("comment_id = ? AND value = 1", uID).Count(&upvotes)
-	}
-	c.String(http.StatusOK, fmt.Sprintf("%d", upvotes))
+	castVote(c, 1)
 }
 
-// Downvote 处理点踩逻辑
+// Downvote 点踩：需要一定竹笋，并按用户限频
 func (h *VoteHandler) Downvote(c *gin.Context) {
-	user, exists := c.Get(middleware.CheckUserKey)
-	if !exists {
-		c.Header("HX-Redirect", "/login")
-		c.Status(http.StatusOK)
+	castVote(c, -1)
+}
+
+// castVote 点赞（value=1）或点踩（value=-1），返回投票后的对应票数。
+// 每人对同一对象只能投一票（唯一索引保证），重复投票或连点只返回当前票数，不报错
+func castVote(c *gin.Context, value int) {
+	user := currentUserOrLogin(c)
+	if user == nil {
 		return
 	}
-	currentUser := user.(*models.User)
-
-	itemType := c.Param("type") // "post" or "comment"
-	uID, ok := voteTarget(c, itemType)
+	item, ok := loadVoteItem(c)
 	if !ok {
 		return
 	}
 
-	// 点踩会扣对方 3 分：禁言用户不能踩，新号要攒够积分才能踩，并按用户限频，
-	// 否则批量注册的 0 分小号可以无成本地把别人的积分踩光
-	if currentUser.Status == 1 {
-		c.String(http.StatusForbidden, "您处于禁言状态，暂时无法点踩")
-		return
-	}
-	if currentUser.Points < downvoteMinPoints {
-		c.String(http.StatusForbidden, fmt.Sprintf("竹笋达到 %d 才能点踩", downvoteMinPoints))
-		return
-	}
-
-	tx := db.DB.Begin()
-
-	query := tx.Where("user_id = ?", currentUser.ID)
-
-	if itemType == "post" {
-		query = query.Where("post_id = ?", uID)
-	} else {
-		query = query.Where("comment_id = ?", uID)
-	}
-
-	// 检查是否已投票
-	var existingVote models.Vote
-	if err := query.First(&existingVote).Error; err == nil {
-		// 已投票 - 返回当前踩数
-		tx.Rollback()
-		var downvotes int64
-		if itemType == "post" {
-			db.DB.Model(&models.Vote{}).Where("post_id = ? AND value = -1", uID).Count(&downvotes)
-		} else {
-			db.DB.Model(&models.Vote{}).Where("comment_id = ? AND value = -1", uID).Count(&downvotes)
+	uid := strconv.FormatUint(uint64(user.ID), 10)
+	if value < 0 {
+		if msg := restrictedMsg(user, "点踩"); msg != "" {
+			c.String(http.StatusForbidden, msg)
+			return
 		}
-		c.String(http.StatusOK, fmt.Sprintf("%d", downvotes))
-		return
+		if user.Points < downvoteMinPoints {
+			c.String(http.StatusForbidden, fmt.Sprintf("竹笋达到 %d 才能点踩", downvoteMinPoints))
+			return
+		}
+		// 只读检查，真正投出去才计数：对已投过的对象再点不占次数
+		if downvoteLimiter.Count(uid) >= downvoteHourlyLimit {
+			c.String(http.StatusTooManyRequests, "点踩太频繁，请稍后再试")
+			return
+		}
 	}
 
-	// 放在"已投过票"的判断之后计数：重复点同一个按钮不占次数
-	if !downvoteLimiter.Allow(strconv.FormatUint(uint64(currentUser.ID), 10)) {
-		tx.Rollback()
-		c.String(http.StatusTooManyRequests, "点踩太频繁，请稍后再试")
-		return
-	}
-
-	// 创建踩票
-	newVote := models.Vote{
-		UserID: currentUser.ID,
-		Value:  -1,
-	}
-	if itemType == "post" {
-		newVote.PostID = &uID
+	vote := models.Vote{UserID: user.ID, Value: value}
+	if item.Type == "post" {
+		vote.PostID = &item.ID
 	} else {
-		newVote.CommentID = &uID
+		vote.CommentID = &item.ID
 	}
-
-	if err := tx.Create(&newVote).Error; err != nil {
-		tx.Rollback()
+	// 已投过（包括并发的重复点击）时什么都不做，不会因为撞唯一索引返回 500
+	res := db.DB.Clauses(clause.OnConflict{DoNothing: true}).Create(&vote)
+	if res.Error != nil {
 		c.Status(http.StatusInternalServerError)
 		return
 	}
 
-	// 更新分数 (减少)
-	if itemType == "post" {
-		if err := tx.Model(&models.Post{}).Where("id = ?", uID).UpdateColumn("score", gorm.Expr("score - ?", 1)).Error; err != nil {
-			tx.Rollback()
-			c.Status(http.StatusInternalServerError)
-			return
-		}
-	} else {
-		if err := tx.Model(&models.Comment{}).Where("id = ?", uID).UpdateColumn("score", gorm.Expr("score - ?", 1)).Error; err != nil {
-			tx.Rollback()
-			c.Status(http.StatusInternalServerError)
-			return
-		}
-	}
-
-	tx.Commit()
-
-	// 主动失效详情页缓存
-	go func() {
-		var postPid string
-		if itemType == "post" {
-			var post models.Post
-			if err := db.DB.First(&post, uID).Error; err == nil {
-				postPid = post.Pid
-			}
+	if res.RowsAffected > 0 {
+		invalidatePostCache(item.Pid)
+		if item.Type == "post" {
+			// 帖子的 score 是热度分，由排名服务按互动数整体重算
+			services.GetRankingService().ScheduleUpdate(item.ID)
 		} else {
-			var comment models.Comment
-			if err := db.DB.Preload("Post").First(&comment, uID).Error; err == nil {
-				postPid = comment.Post.Pid
-			}
+			// 评论的 score 是赞减踩，个人主页的评论列表直接显示它
+			db.DB.Model(&models.Comment{}).Where("id = ?", item.ID).UpdateColumn("score", gorm.Expr("score + ?", value))
 		}
-		if postPid != "" {
-			utils.GetCache().Delete(fmt.Sprintf("story:detail:shared:%s", postPid))
+		if value < 0 {
+			downvoteLimiter.Allow(uid)
 		}
-	}()
-
-	// 异步更新帖子 Score
-	if itemType == "post" {
-		services.GetRankingService().ScheduleUpdate(uID)
+		awardVotePoints(item, user.ID, value)
 	}
 
-	// 异步扣除积分：内容作者-3，点踩者-1
-	go func() {
-		var authorID uint
-		if itemType == "post" {
-			var post models.Post
-			if err := db.DB.First(&post, uID).Error; err == nil {
-				authorID = post.UserID
-			}
-			if authorID != 0 && authorID != currentUser.ID {
-				services.AddPoints(authorID, services.PointsPostDownvoted, services.ActionPostDownvoted)
-			}
-		} else {
-			var comment models.Comment
-			if err := db.DB.First(&comment, uID).Error; err == nil {
-				authorID = comment.UserID
-			}
-			if authorID != 0 && authorID != currentUser.ID {
-				services.AddPoints(authorID, services.PointsCommentDownvoted, services.ActionCommentDownvoted)
-			}
-		}
-		// 点踩者自己扣分
-		services.AddPoints(currentUser.ID, services.PointsDownvoteOther, services.ActionDownvoteOther)
-	}()
-
-	var downvotes int64
-	if itemType == "post" {
-		db.DB.Model(&models.Vote{}).Where("post_id = ? AND value = -1", uID).Count(&downvotes)
-	} else {
-		db.DB.Model(&models.Vote{}).Where("comment_id = ? AND value = -1", uID).Count(&downvotes)
-	}
-	c.String(http.StatusOK, fmt.Sprintf("%d", downvotes))
+	c.String(http.StatusOK, strconv.FormatInt(countVotes(item, value), 10))
 }
 
-// Report 处理举报逻辑
+// awardVotePoints 投票成功后异步给作者加减竹笋；点踩的人自己也扣 1 点
+func awardVotePoints(item voteItem, voterID uint, value int) {
+	points, action := services.PointsPostLiked, services.ActionPostLiked
+	switch {
+	case item.Type == "post" && value < 0:
+		points, action = services.PointsPostDownvoted, services.ActionPostDownvoted
+	case item.Type == "comment" && value > 0:
+		points, action = services.PointsCommentLiked, services.ActionCommentLiked
+	case item.Type == "comment" && value < 0:
+		points, action = services.PointsCommentDownvoted, services.ActionCommentDownvoted
+	}
+	utils.SafeGo("投票积分", func() {
+		if item.AuthorID != 0 && item.AuthorID != voterID {
+			_ = services.AddPoints(item.AuthorID, points, action)
+		}
+		if value < 0 {
+			_ = services.AddPoints(voterID, services.PointsDownvoteOther, services.ActionDownvoteOther)
+		}
+	})
+}
+
+// currentUserOrLogin 取当前登录用户；未登录时让 HTMX 跳转登录页并返回 nil
+func currentUserOrLogin(c *gin.Context) *models.User {
+	if user, ok := c.Get(middleware.CheckUserKey); ok {
+		return user.(*models.User)
+	}
+	c.Header("HX-Redirect", "/login")
+	c.Status(http.StatusOK)
+	return nil
+}
+
 func (h *VoteHandler) Report(c *gin.Context) {
-	user, exists := c.Get(middleware.CheckUserKey)
-	if !exists {
-		c.Header("HX-Redirect", "/login")
-		c.Status(http.StatusOK)
+	currentUser := currentUserOrLogin(c)
+	if currentUser == nil {
 		return
 	}
-	currentUser := user.(*models.User)
-
-	itemType := c.Param("type") // "post" or "comment"
-	uID, ok := voteTarget(c, itemType)
+	item, ok := loadVoteItem(c)
 	if !ok {
 		return
 	}
 	// 举报原因列宽 200，超长会写库失败
 	reason := utils.TruncateRunes(strings.TrimSpace(c.PostForm("reason")), utils.MaxReasonRunes)
 
-	if currentUser.Status == 1 {
-		c.String(http.StatusForbidden, "您处于禁言状态，暂时无法举报")
+	if msg := restrictedMsg(currentUser, "举报"); msg != "" {
+		c.String(http.StatusForbidden, msg)
 		return
 	}
 
 	// 同一个人对同一内容只记一次举报，重复提交不再通知管理员
 	var existing int64
-	db.DB.Model(&models.Report{}).Where("user_id = ? AND item_type = ? AND item_id = ?", currentUser.ID, itemType, uID).Count(&existing)
+	db.DB.Model(&models.Report{}).Where("user_id = ? AND item_type = ? AND item_id = ?", currentUser.ID, item.Type, item.ID).Count(&existing)
 	if existing > 0 {
 		c.String(http.StatusOK, "已举报")
 		return
@@ -373,58 +212,33 @@ func (h *VoteHandler) Report(c *gin.Context) {
 		return
 	}
 
-	// 查询项目的 Pid (如果是帖子直接用，如果是评论查询所属帖子)
-	var itemPid string
-	if itemType == "post" {
-		var post models.Post
-		if err := db.DB.First(&post, uID).Error; err == nil {
-			itemPid = post.Pid
-		}
-	} else {
-		var comment models.Comment
-		if err := db.DB.Preload("Post").First(&comment, uID).Error; err == nil {
-			itemPid = comment.Post.Pid
-		}
-	}
-
 	report := models.Report{
 		UserID:   currentUser.ID,
-		ItemType: itemType,
-		ItemID:   uID,
-		ItemPid:  itemPid,
+		ItemType: item.Type,
+		ItemID:   item.ID,
+		ItemPid:  item.Pid,
 		Reason:   reason,
 	}
-
 	if err := db.DB.Create(&report).Error; err != nil {
 		c.Status(http.StatusInternalServerError)
 		return
 	}
 
 	// 异步向所有管理员发送举报通知
-	go func() {
-		// 查询所有管理员用户
+	utils.SafeGo("举报通知", func() {
 		var admins []models.User
 		if err := db.DB.Where("role = ?", "admin").Find(&admins).Error; err != nil {
 			return
 		}
 
-		// 构建被举报内容的链接和描述
-		var contentLink string
-		var contentDesc string
-		if itemType == "post" {
-			contentLink = fmt.Sprintf("/p/%s", itemPid)
-			var post models.Post
-			if err := db.DB.First(&post, uID).Error; err == nil {
-				contentDesc = fmt.Sprintf("文章《%s》", post.Title)
-			} else {
-				contentDesc = "一篇文章"
-			}
+		contentLink := "/p/" + item.Pid
+		contentDesc := "一条评论"
+		if item.Type == "post" {
+			contentDesc = "文章《" + item.Title + "》"
 		} else {
-			contentLink = fmt.Sprintf("/p/%s#comment-%d", itemPid, uID)
-			contentDesc = "一条评论"
+			contentLink += fmt.Sprintf("#comment-%d", item.ID)
 		}
 
-		// 为每个管理员创建通知
 		safeContentDesc := html.EscapeString(contentDesc)
 		safeReason := html.EscapeString(reason)
 		for _, admin := range admins {
@@ -437,7 +251,7 @@ func (h *VoteHandler) Report(c *gin.Context) {
 			}
 			db.DB.Create(&notification)
 		}
-	}()
+	})
 
 	c.String(http.StatusOK, "已举报")
 }

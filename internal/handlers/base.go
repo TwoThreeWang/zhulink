@@ -2,11 +2,12 @@ package handlers
 
 import (
 	"net/http"
-	"os"
 	"strings"
 	"zhulink/internal/middleware"
 
 	"github.com/gin-gonic/gin"
+	"zhulink/internal/models"
+	"zhulink/internal/utils"
 )
 
 // Render helper to inject common variables like 'current user'
@@ -32,10 +33,7 @@ func Render(c *gin.Context, code int, name string, obj gin.H) {
 	}
 
 	// Inject Site URL from environment variable
-	obj["SiteURL"] = os.Getenv("SITE_URL")
-	if obj["SiteURL"] == "" {
-		obj["SiteURL"] = "https://zhulink.vip"
-	}
+	obj["SiteURL"] = utils.SiteURL()
 
 	c.HTML(code, name, obj)
 }
@@ -73,4 +71,16 @@ func msg(err error) string {
 	}
 	// Simple way to return cleaner errors, can be expanded
 	return strings.Title(err.Error())
+}
+
+// restrictedMsg 用户被禁言或封禁时做不了 action 的提示，正常用户返回空串。
+// 到期的禁言已在 LoadUser 中解除；被封禁的用户在 LoadUser 里就会被登出，这里的封禁判断只是兜底
+func restrictedMsg(u *models.User, action string) string {
+	switch u.Status {
+	case 2:
+		return "您的账号已被封禁，无法" + action + "。"
+	case 1:
+		return "您处于禁言状态，暂时无法" + action + "。"
+	}
+	return ""
 }
