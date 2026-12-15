@@ -99,9 +99,6 @@ func main() {
 	r.Use(staticCacheMiddleware())
 	r.Static("/static", "./web/static")
 
-	// Middleware
-	r.Use(middleware.LoadUser())
-
 	// Register Routes
 	router.RegisterRoutes(r)
 

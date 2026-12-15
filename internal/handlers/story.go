@@ -98,8 +98,8 @@ func loadPostPage(filter func(*gorm.DB) *gorm.DB, order string, page int) (posts
 	if filter == nil {
 		filter = func(d *gorm.DB) *gorm.DB { return d }
 	}
-	db.DB.Model(&models.Post{}).Scopes(filter).Count(&total)
-	db.DB.Scopes(models.OmitHeavy, filter).Preload("User").Preload("Node").
+	db.DB.Model(&models.Post{}).Scopes(visiblePosts, filter).Count(&total)
+	db.DB.Scopes(models.OmitHeavy, visiblePosts, filter).Preload("User").Preload("Node").
 		Order(order).Limit(listPerPage).Offset((page - 1) * listPerPage).
 		Find(&posts)
 	fillPostCounts(posts)
@@ -150,6 +150,16 @@ func (h *StoryHandler) ListByNode(c *gin.Context) {
 	page := parsePage(c)
 	posts, _, totalPages := loadPostPage(func(d *gorm.DB) *gorm.DB { return d.Where("node_id = ?", node.ID) }, "created_at DESC", page)
 
+	indexable := false
+	if page == 1 {
+		var err error
+		indexable, err = hasIndexablePost(models.Post{NodeID: node.ID})
+		if err != nil {
+			RenderError(c, http.StatusServiceUnavailable, "暂时无法加载节点")
+			return
+		}
+	}
+
 	description := fmt.Sprintf("ZhuLink 竹林 - %s节点的所有文章", node.Name)
 	if node.Description != "" {
 		description = fmt.Sprintf("ZhuLink 竹林 - %s节点: %s", node.Name, node.Description)
@@ -167,6 +177,7 @@ func (h *StoryHandler) ListByNode(c *gin.Context) {
 		"Keywords":    fmt.Sprintf("ZhuLink, 竹林, %s, 技术分享", node.Name),
 		"FullURL":     pageURL("/t/"+url.PathEscape(node.Name), page),
 		"PagePath":    "/t/" + url.PathEscape(node.Name),
+		"NoIndex":     !indexable,
 	})
 }
 
@@ -241,7 +252,7 @@ func semanticSearch(ctx context.Context, query, searchPattern string) []models.P
 	}
 
 	var posts []models.Post
-	db.DB.Scopes(models.OmitHeavy).Preload("User").Preload("Node").
+	db.DB.Scopes(models.OmitHeavy, visiblePosts).Preload("User").Preload("Node").
 		Where("embedding IS NOT NULL AND NOT ("+searchKeywordCond+")", searchPattern, searchPattern).
 		Where("1 - (embedding <=> ?) > ?", vec, semanticMinSimilarity).
 		Order(clause.OrderBy{Expression: clause.Expr{SQL: "embedding <=> ?", Vars: []interface{}{vec}, WithoutParentheses: true}}).
@@ -280,14 +291,41 @@ func validatePostInput(title, rawURL, content string) (cleanTitle, cleanURL, err
 	return cleanTitle, cleanURL, ""
 }
 
-// postCacheKey 帖子详情页共享缓存的键
-func postCacheKey(pid string) string {
-	return "story:detail:shared:" + pid
+var detailCache = utils.NewCache[gin.H](500, 5*time.Minute)
+
+// 投票、评论等只影响本帖。
+func invalidatePostCache(pid string) {
+	detailCache.Delete(pid)
 }
 
-// invalidatePostCache 清掉帖子详情页的共享缓存
-func invalidatePostCache(pid string) {
-	utils.GetCache().Delete(postCacheKey(pid))
+// 正文、标题或可见性变化时，其他详情页的上下篇和推荐也可能引用旧内容。
+func invalidatePublishedPost(pid string) {
+	InvalidateSEOCache()
+	detailCache.DeleteMatching(func(key string, data gin.H) bool {
+		prev, _ := data["PrevPost"].(models.Post)
+		next, _ := data["NextPost"].(models.Post)
+		if key == pid || prev.Pid == pid || next.Pid == pid {
+			return true
+		}
+		related, _ := data["RelatedPosts"].([]models.Post)
+		for _, post := range related {
+			if post.Pid == pid {
+				return true
+			}
+		}
+		return false
+	})
+	weekTopCache.Lock()
+	for _, post := range weekTopCache.page.Posts {
+		if post.Pid == pid {
+			weekTopCache.expires = time.Time{}
+			break
+		}
+	}
+	weekTopCache.Unlock()
+	monthCache.Lock()
+	monthCache.expires = time.Time{}
+	monthCache.Unlock()
 }
 
 func (h *StoryHandler) Create(c *gin.Context) {
@@ -361,6 +399,8 @@ func (h *StoryHandler) Create(c *gin.Context) {
 		return
 	}
 
+	invalidatePublishedPost(post.Pid)
+
 	// 异步增加积分（每天前3篇）
 	utils.SafeGo("发帖积分", func() {
 		_ = services.AddDailyLimitedPoints(user.ID, services.PointsPostCreate, services.ActionPostCreate, services.DailyPostLimit)
@@ -400,13 +440,13 @@ func (h *StoryHandler) asyncGeneratePostMeta(postID uint, postTitle, postContent
 	}
 
 	if len(seoUpdateFields) > 0 {
-		if err := db.DB.Model(&models.Post{}).Where("id = ?", postID).Updates(seoUpdateFields).Error; err != nil {
-			log.Printf("[Async] 更新帖子 %d SEO 数据失败: %v", postID, err)
-		} else {
-			var post models.Post
-			if err := db.DB.Select("pid").First(&post, postID).Error; err == nil {
-				invalidatePostCache(post.Pid)
-			}
+		var updated models.Post
+		result := db.DB.Model(&updated).Clauses(clause.Returning{Columns: []clause.Column{{Name: "pid"}}}).
+			Where("id = ?", postID).Updates(seoUpdateFields)
+		if result.Error != nil {
+			log.Printf("[Async] 更新帖子 %d SEO 数据失败: %v", postID, result.Error)
+		} else if result.RowsAffected > 0 {
+			invalidatePublishedPost(updated.Pid)
 		}
 	}
 
@@ -507,6 +547,12 @@ func (h *StoryHandler) handleAdPostPunishment(postID uint) {
 
 	log.Printf("[AL-AntiSpam] 自动拦截广告贴: postID=%d, UserID=%d, Title=%s", postID, post.UserID, post.Title)
 
+	if err := db.DB.Delete(&post).Error; err != nil {
+		log.Printf("[AI-AntiSpam] 软删除帖子 %d 失败: %v", postID, err)
+		return
+	}
+	invalidatePublishedPost(post.Pid)
+
 	// 1. 禁言用户 1 天
 	expires := time.Now().AddDate(0, 0, 1)
 	db.DB.Model(&models.User{}).Where("id = ?", post.UserID).Updates(map[string]interface{}{
@@ -533,12 +579,6 @@ func (h *StoryHandler) handleAdPostPunishment(postID uint) {
 		}
 		db.DB.Create(&adminNotification)
 	}
-
-	// 4. 软删除帖子
-	db.DB.Delete(&post)
-
-	// 5. 失效缓存
-	invalidatePostCache(post.Pid)
 }
 
 // 补全 SEO/向量的触发记录单独存放：放在页面缓存里会被爬虫扫过的大量详情页挤掉，
@@ -555,16 +595,16 @@ func countView(c *gin.Context, postID uint, pid string) bool {
 		return false
 	}
 	// 用 views + 1 原子自增，不能写回读出来的值：并发请求会互相覆盖
-	db.DB.Model(&models.Post{}).Where("id = ?", postID).UpdateColumn("views", gorm.Expr("views + 1"))
-	return true
+	result := db.DB.Model(&models.Post{}).Where("id = ?", postID).UpdateColumn("views", gorm.Expr("views + 1"))
+	return result.Error == nil && result.RowsAffected == 1
 }
 
 func (h *StoryHandler) Detail(c *gin.Context) {
 	pid := c.Param("pid")
 
 	// 共享缓存逻辑：不再区分用户
-	cacheKey := postCacheKey(pid)
-	if hData, ok := utils.GetCache().Get(cacheKey).(gin.H); ok {
+	hData, hit, version := detailCache.Get(pid)
+	if hit {
 		// 即使是缓存，也要增加浏览量
 		if postData, ok := hData["Post"].(models.Post); ok {
 			if countView(c, postData.ID, postData.Pid) {
@@ -576,7 +616,7 @@ func (h *StoryHandler) Detail(c *gin.Context) {
 	}
 
 	var post models.Post
-	if err := db.DB.Omit("vector_text").Preload("User").Preload("Node").Where("pid = ?", pid).First(&post).Error; err != nil {
+	if err := db.DB.Scopes(visiblePosts).Omit("vector_text").Preload("User").Preload("Node").Where("pid = ?", pid).First(&post).Error; err != nil {
 		Render(c, http.StatusNotFound, "error.html", gin.H{"Error": "文章不存在"})
 		return
 	}
@@ -659,13 +699,13 @@ func (h *StoryHandler) Detail(c *gin.Context) {
 	modifiedTime := post.UpdatedAt.Format(time.RFC3339)
 
 	var prevPost models.Post
-	hasPrev := db.DB.Select("pid, title").
+	hasPrev := indexablePostsQuery().Select("pid, title").
 		Where("created_at < ?", post.CreatedAt).
 		Order("created_at DESC").
 		First(&prevPost).Error == nil
 
 	var nextPost models.Post
-	hasNext := db.DB.Select("pid, title").
+	hasNext := indexablePostsQuery().Select("pid, title").
 		Where("created_at > ?", post.CreatedAt).
 		Order("created_at ASC").
 		First(&nextPost).Error == nil
@@ -674,7 +714,7 @@ func (h *StoryHandler) Detail(c *gin.Context) {
 	// pgvector 相似度公式: 1 - (embedding <=> query_embedding) > 0.7 => embedding <=> query_embedding < 0.3
 	var relatedPosts []models.Post
 	if post.Embedding != nil && len(post.Embedding.Slice()) > 0 {
-		db.DB.Model(&models.Post{}).
+		indexablePostsQuery().
 			Select("pid, title, seo_description, views, created_at, (1 - (embedding <=> ?)) as similarity", post.Embedding).
 			Where("id != ? AND (1 - (embedding <=> ?)) > 0.7", post.ID, post.Embedding).
 			Order("similarity DESC").
@@ -720,8 +760,8 @@ func (h *StoryHandler) Detail(c *gin.Context) {
 		"NoIndex":       post.IndexStatus == models.PostIndexStatusNoIndex || post.IndexStatus == models.PostIndexStatusBlocked,
 	}
 
-	// 写入共享缓存，有效期延长至 5 分钟
-	utils.GetCache().Set(cacheKey, renderData, 5*time.Minute)
+	// 若查询期间帖子被编辑或删除，丢弃失效前的快照。
+	detailCache.SetIfCurrent(pid, renderData, version)
 
 	renderDetail(c, renderData, post.ID)
 }
@@ -906,6 +946,20 @@ func markCommentDeleted(commentID uint, placeholder string) (bool, error) {
 // markdownLinkTextEscaper 转义会打断 Markdown 链接文字的字符
 var markdownLinkTextEscaper = strings.NewReplacer(`\`, `\\`, `[`, `\[`, `]`, `\]`)
 
+func deletePost(c *gin.Context, post *models.Post) bool {
+	result := db.DB.Unscoped().Delete(post)
+	if result.Error != nil {
+		c.Status(http.StatusInternalServerError)
+		return false
+	}
+	if result.RowsAffected == 0 {
+		c.Status(http.StatusNotFound)
+		return false
+	}
+	invalidatePublishedPost(post.Pid)
+	return true
+}
+
 func (h *StoryHandler) Delete(c *gin.Context) {
 	// HTMX delete
 	user := c.MustGet(middleware.CheckUserKey).(*models.User)
@@ -922,11 +976,9 @@ func (h *StoryHandler) Delete(c *gin.Context) {
 		return
 	}
 
-	// Hard Delete
-	db.DB.Unscoped().Delete(&post)
-
-	// 主动失效详情页等相关缓存
-	invalidatePostCache(post.Pid)
+	if !deletePost(c, &post) {
+		return
+	}
 
 	// 异步扣除积分
 	services.AddPointsAsync(user.ID, services.PointsPostDeleted, services.ActionPostDeleted)
@@ -1046,7 +1098,7 @@ func (h *StoryHandler) Update(c *gin.Context) {
 	title = cleanTitle
 
 	// 清掉详情页缓存，并重新生成 SEO/向量、重新做广告检测（防止先发正常内容再改成广告）
-	invalidatePostCache(post.Pid)
+	invalidatePublishedPost(post.Pid)
 	utils.SafeGo("重新生成帖子元数据", func() { h.asyncGeneratePostMeta(post.ID, title, content, true) })
 
 	c.Redirect(http.StatusFound, "/p/"+pid)

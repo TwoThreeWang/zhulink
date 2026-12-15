@@ -6,7 +6,7 @@
 <main>
   <div class="page-title"><h1>节点</h1><p>按兴趣找到你关心的话题</p></div>
   {{ if .Nodes }}
-  <div class="node-grid">{{ range .Nodes }}<a class="node-card" href="/t/{{ .Name }}"><strong>{{ .Name }}</strong><span>{{ or .Description "这个节点还没有介绍。" }}</span></a>{{ end }}</div>
+  <div class="node-grid">{{ range .Nodes }}<a class="node-card" href="/t/{{ pathEscape .Name }}"><strong>{{ .Name }}</strong><span>{{ or .Description "这个节点还没有介绍。" }}</span></a>{{ end }}</div>
   {{ else }}
   <div class="empty"><p>暂无节点</p></div>
   {{ end }}

@@ -127,5 +127,6 @@ func extraTemplateFuncs() template.FuncMap {
 		"allNodes":    handlers.AllNodes,
 		"weekTop":     handlers.LastWeekTop,
 		"adClient":    func() string { return handlers.AdClient },
+		"pathEscape":  url.PathEscape,
 	}
 }

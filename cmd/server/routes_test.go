@@ -24,7 +24,6 @@ func newTestEngine() *gin.Engine {
 	store.Options(middleware.SessionCookieOptions(middleware.SessionIdleMaxAge))
 	r.Use(sessions.Sessions("zhulink_session", store))
 	r.HTMLRender = loadTemplates("./web/templates")
-	r.Use(middleware.LoadUser())
 	router.RegisterRoutes(r)
 	return r
 }
@@ -72,6 +71,60 @@ func TestSingleSegmentPathsUseNotFoundPage(t *testing.T) {
 		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 		if w.Code != http.StatusNotFound || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") {
 			t.Errorf("GET %s = %d %s，期望 HTML 404 页", path, w.Code, w.Header().Get("Content-Type"))
+		}
+	}
+}
+
+// 所有 HTML 都可能含会话信息或侧栏帖子，详情页还需要回源统计阅读量。
+func TestHTMLNeverShared(t *testing.T) {
+	r := newTestEngine()
+	for _, path := range []string{"/about", "/privacy", "/login", "/signup", "/no-such-page"} {
+		for _, session := range []string{"", "some-session"} {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			if session != "" {
+				req.AddCookie(&http.Cookie{Name: "zhulink_session", Value: session})
+			}
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			want := http.StatusOK
+			if path == "/no-such-page" {
+				want = http.StatusNotFound
+			}
+			if w.Code != want {
+				t.Fatalf("GET %s = %d, want %d", path, w.Code, want)
+			}
+			for _, name := range []string{"Cache-Control", "Netlify-CDN-Cache-Control"} {
+				if got := w.Header().Get(name); got != "private, no-store" {
+					t.Errorf("GET %s %s = %q", path, name, got)
+				}
+			}
+		}
+	}
+}
+
+// 缺少时间戳的已签名会话在普通页面会被清理并跳转登录，公共 SEO 请求不应触发它。
+func TestSEOBypassesLoadUser(t *testing.T) {
+	r := newTestEngine()
+	r.GET("/test-session", func(c *gin.Context) {
+		s := sessions.Default(c)
+		s.Set(middleware.SessionUserIDKey, uint(1))
+		if err := s.Save(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/test-session", nil))
+	cookie := w.Result().Cookies()[0]
+	for path, status := range map[string]int{"/robots.txt": 200, "/sitemap-posts/invalid.xml": 404, "/about": 302} {
+		req := httptest.NewRequest("GET", path, nil)
+		req.AddCookie(cookie)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != status || (w.Header().Get("Set-Cookie") != "") != (path == "/about") {
+			t.Errorf("%s status=%d set-cookie=%t", path, w.Code, w.Header().Get("Set-Cookie") != "")
+		}
+		if path == "/robots.txt" && w.Header().Get("Cache-Control") != "public, max-age=3600" {
+			t.Error("robots.txt 未保留公共缓存")
 		}
 	}
 }

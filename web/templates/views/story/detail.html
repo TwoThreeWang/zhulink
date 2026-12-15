@@ -36,7 +36,7 @@
   "datePublished": "{{ .PublishedTime }}",
   "dateModified": "{{ .ModifiedTime }}",
   "articleSection": "{{ .Post.Node.Name }}",
-  "isPartOf": {"@type": "CollectionPage", "name": "{{ .Post.Node.Name }}", "url": "{{ .SiteURL }}/t/{{ .Post.Node.Name }}"},{{ if .Post.SafeURL }}
+  "isPartOf": {"@type": "CollectionPage", "name": "{{ .Post.Node.Name }}", "url": "{{ .SiteURL }}/t/{{ pathEscape .Post.Node.Name }}"},{{ if .Post.SafeURL }}
   "sharedContent": {"@type": "WebPage", "url": "{{ .Post.SafeURL }}"},{{ end }}
   "commentCount": {{ len .Comments }},
   "interactionStatistic": [
@@ -53,7 +53,7 @@
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[
  {"@type":"ListItem","position":1,"name":"ZhuLink 竹林","item":"{{ .SiteURL }}/"},
- {"@type":"ListItem","position":2,"name":"{{ .Post.Node.Name }}","item":"{{ .SiteURL }}/t/{{ .Post.Node.Name }}"},
+ {"@type":"ListItem","position":2,"name":"{{ .Post.Node.Name }}","item":"{{ .SiteURL }}/t/{{ pathEscape .Post.Node.Name }}"},
  {"@type":"ListItem","position":3,"name":"{{ .Post.Title }}"}]}
 </script>
 {{ end }}
@@ -64,7 +64,7 @@
 <div class="wrap layout">
 <main>
   <article class="article">
-    <nav class="crumbs" aria-label="位置"><a href="/">竹林</a><span>›</span><a href="/t/{{ .Post.Node.Name }}">{{ .Post.Node.Name }}</a><span>›</span><span>帖子</span></nav>
+    <nav class="crumbs" aria-label="位置"><a href="/">竹林</a><span>›</span><a href="/t/{{ pathEscape .Post.Node.Name }}">{{ .Post.Node.Name }}</a><span>›</span><span>帖子</span></nav>
     <h1>{{ .Post.Title }}</h1>
     <div class="byline">
       <a href="/u/{{ .Post.User.ID }}">{{ or .Post.User.Avatar "🌱" }} {{ .Post.User.Username }}</a>
@@ -73,7 +73,7 @@
       <span class="num">{{ .Post.Views }} 次阅读</span>
       {{ if .PostContent }}<span>约 {{ readMinutes .Post.Content }} 分钟读完</span>{{ end }}
       <a href="#comments">{{ len .Comments }} 条讨论</a>
-      <a class="node" href="/t/{{ .Post.Node.Name }}">{{ .Post.Node.Name }}</a>
+      <a class="node" href="/t/{{ pathEscape .Post.Node.Name }}">{{ .Post.Node.Name }}</a>
       {{ if $owner }}<span class="owner-tools"><a href="/p/{{ .Post.Pid }}/edit">编辑</a><button type="button" data-delete="/p/{{ .Post.Pid }}" data-confirm="确定要移除这棵竹子吗？帖子和下面的讨论都会删除，扣 10 竹笋。" data-after="/">删除</button></span>{{ end }}
     </div>
 

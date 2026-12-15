@@ -109,6 +109,12 @@ func (h *UserHandler) Profile(c *gin.Context) {
 	levelName, levelIcon := utils.GetUserLevel(user.Points)
 	daysSince := utils.GetDaysSinceJoined(user.CreatedAt)
 
+	// 公开评论与计数均排除已删除或被拦截的帖子，避免空链接或旧标题。
+	publicComments := func(d *gorm.DB) *gorm.DB {
+		return d.Where("user_id = ? AND post_id IN (?)", user.ID,
+			db.DB.Model(&models.Post{}).Scopes(visiblePosts).Select("id"))
+	}
+
 	// 获取 tab 参数，默认为 posts
 	tab := c.DefaultQuery("tab", "posts")
 
@@ -117,7 +123,7 @@ func (h *UserHandler) Profile(c *gin.Context) {
 
 	if tab == "posts" {
 		// 查询用户发布的文章
-		db.DB.Scopes(models.OmitHeavy).Preload("Node").
+		db.DB.Scopes(models.OmitHeavy, visiblePosts).Preload("Node").
 			Preload("User").
 			Where("user_id = ?", user.ID).
 			Order("created_at DESC").
@@ -126,9 +132,8 @@ func (h *UserHandler) Profile(c *gin.Context) {
 		fillPostCounts(posts)
 	} else if tab == "comments" {
 		// 查询用户的评论
-		db.DB.Preload("Post", models.OmitHeavy).
+		db.DB.Scopes(publicComments).Preload("Post", models.OmitHeavy).
 			Preload("User").
-			Where("user_id = ?", user.ID).
 			Order("created_at DESC").
 			Limit(50).
 			Find(&comments)
@@ -152,16 +157,24 @@ func (h *UserHandler) Profile(c *gin.Context) {
 		description = user.Username + "：" + bio + " —— ZhuLink 竹林用户主页"
 	}
 
-	// 帖子数、评论数显示在主页上；一篇帖子都没有的主页内容太少，不让搜索引擎收录
+	// 帖子数、评论数显示在主页上；没有可收录帖子的主页内容薄，不让搜索引擎收录
 	var postCount, commentCount int64
-	db.DB.Model(&models.Post{}).Where("user_id = ?", user.ID).Count(&postCount)
-	db.DB.Model(&models.Comment{}).Where("user_id = ?", user.ID).Count(&commentCount)
+	db.DB.Model(&models.Post{}).Scopes(visiblePosts).Where("user_id = ?", user.ID).Count(&postCount)
+	indexable := false
+	if tab == "posts" {
+		indexable, err = hasIndexablePost(models.Post{UserID: user.ID})
+		if err != nil {
+			RenderError(c, http.StatusServiceUnavailable, "暂时无法加载用户主页")
+			return
+		}
+	}
+	db.DB.Model(&models.Comment{}).Scopes(publicComments).Count(&commentCount)
 
 	Render(c, http.StatusOK, "user/public.html", gin.H{
 		"Title":        user.Username + " 的主页",
 		"PostCount":    postCount,
 		"CommentCount": commentCount,
-		"NoIndex":      postCount == 0 || tab != "posts",
+		"NoIndex":      !indexable,
 		"Description":  description,
 		"FullURL":      fullURL,
 		"ProfileURL":   profileURL,

@@ -158,3 +158,112 @@ func TestHomeTitleAndJSONLD(t *testing.T) {
 		t.Errorf("首页 JSON-LD 缺失或不合法")
 	}
 }
+
+// 详情页 JSON-LD 保留完整正文，节点链接统一用 pathEscape 编码（不双重转义 %）
+func TestDetailFullTextAndNodePathEscape(t *testing.T) {
+	renderer := loadTemplates("./web/templates")
+
+	post := models.Post{
+		ID: 1, Pid: "aaaaaaaa", Title: "标题",
+		Content:   strings.Repeat("超长正文内容。", 500) + "\n```go\nfmt.Println(1)\n```\n[链接](https://example.com)",
+		User:      models.User{ID: 7, Username: "作者"},
+		Node:      models.Node{Name: "技术"},
+		CreatedAt: time.Now(), UpdatedAt: time.Now(),
+	}
+	w := httptest.NewRecorder()
+	data := gin.H{
+		"Post":          post,
+		"Title":         post.Title,
+		"PostContent":   template.HTML("<p>正文</p>"),
+		"Comments":      []models.Comment{},
+		"Description":   "摘要",
+		"FullURL":       "https://zhulink.vip/p/aaaaaaaa",
+		"ImageURL":      "https://zhulink.vip/static/img/logo.svg",
+		"Author":        "作者",
+		"PublishedTime": "2026-01-01T00:00:00+08:00",
+		"ModifiedTime":  "2026-01-01T00:00:00+08:00",
+		"UpvoteCount":   int64(3),
+		"BookmarkCount": int64(0),
+		"DownvoteCount": int64(0),
+		"SiteURL":       "https://zhulink.vip",
+		"CurrentPath":   "/p/aaaaaaaa",
+	}
+	if err := renderer.Instance("story/detail.html", data).Render(w); err != nil {
+		t.Fatalf("渲染详情页失败: %v", err)
+	}
+	page := w.Body.String()
+
+	const encodedNode = "/t/%E6%8A%80%E6%9C%AF"
+	if !strings.Contains(page, `href="`+encodedNode+`"`) {
+		t.Errorf("HTML 节点链接未正确编码为 %s", encodedNode)
+	}
+	if strings.Contains(page, "%25E6%258A") {
+		t.Errorf("节点 URL 被双重转义")
+	}
+
+	blocks := regexp.MustCompile(`(?s)<script type="application/ld\+json">(.*?)</script>`).FindAllStringSubmatch(page, -1)
+	if len(blocks) != 2 {
+		t.Fatalf("期望 2 段 JSON-LD，得到 %d", len(blocks))
+	}
+
+	var posting struct {
+		Text     string `json:"text"`
+		IsPartOf struct {
+			URL string `json:"url"`
+		} `json:"isPartOf"`
+	}
+	if err := json.Unmarshal([]byte(blocks[0][1]), &posting); err != nil {
+		t.Fatalf("帖子 JSON-LD 解析失败: %v", err)
+	}
+	if posting.Text != post.Content {
+		t.Error("JSON-LD text 必须完整保留帖子正文")
+	}
+	if posting.IsPartOf.URL != "https://zhulink.vip"+encodedNode {
+		t.Errorf("isPartOf.url = %q，期望 %q", posting.IsPartOf.URL, "https://zhulink.vip"+encodedNode)
+	}
+
+	var crumbs struct {
+		ItemListElement []struct {
+			Item string `json:"item"`
+		} `json:"itemListElement"`
+	}
+	if err := json.Unmarshal([]byte(blocks[1][1]), &crumbs); err != nil {
+		t.Fatalf("面包屑 JSON-LD 解析失败: %v", err)
+	}
+	if len(crumbs.ItemListElement) < 2 || crumbs.ItemListElement[1].Item != "https://zhulink.vip"+encodedNode {
+		t.Errorf("面包屑节点 URL = %+v", crumbs.ItemListElement)
+	}
+
+	// about/privacy、列表行与节点页中的节点链接同样经过 pathEscape
+	for _, tmpl := range []string{"static/about.html", "static/privacy.html"} {
+		rw := httptest.NewRecorder()
+		if err := renderer.Instance(tmpl, gin.H{"SiteURL": "https://zhulink.vip", "CurrentPath": "/about"}).Render(rw); err != nil {
+			t.Fatalf("渲染 %s 失败: %v", tmpl, err)
+		}
+		if !strings.Contains(rw.Body.String(), `/t/%E7%AB%99%E5%8A%A1`) {
+			t.Errorf("%s 中的站务节点链接未统一 pathEscape", tmpl)
+		}
+	}
+
+	lw := httptest.NewRecorder()
+	if err := renderer.Instance("story/list.html", gin.H{
+		"Posts": []models.Post{post}, "Active": "top", "Title": "热门",
+		"CurrentPage": 1, "TotalPages": 1, "SiteURL": "https://zhulink.vip", "CurrentPath": "/",
+	}).Render(lw); err != nil {
+		t.Fatalf("渲染列表页失败: %v", err)
+	}
+	if !strings.Contains(lw.Body.String(), `href="`+encodedNode+`"`) {
+		t.Errorf("列表页节点链接未统一 pathEscape")
+	}
+
+	nw := httptest.NewRecorder()
+	if err := renderer.Instance("node/list.html", gin.H{
+		"Nodes": []models.Node{{ID: 1, Name: "技术"}}, "Title": "节点",
+		"SiteURL": "https://zhulink.vip", "CurrentPath": "/nodes",
+	}).Render(nw); err != nil {
+		t.Fatalf("渲染节点页失败: %v", err)
+	}
+	if !strings.Contains(nw.Body.String(), `href="`+encodedNode+`"`) {
+		t.Errorf("节点列表页节点链接未统一 pathEscape")
+	}
+}

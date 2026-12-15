@@ -65,7 +65,7 @@ LEFT JOIN (SELECT post_id, COUNT(*) AS n FROM comments GROUP BY post_id) wc ON w
 
 func weekPosts(start time.Time, limit int) []models.Post {
 	var posts []models.Post
-	db.DB.Scopes(models.OmitHeavy).Preload("User").Preload("Node").
+	db.DB.Scopes(models.OmitHeavy, visiblePosts).Preload("User").Preload("Node").
 		Joins(interactionJoins).
 		Where("posts.created_at >= ? AND posts.created_at < ?", start, start.AddDate(0, 0, 7)).
 		Order("COALESCE(wv.up, 0) + 2 * COALESCE(wc.n, 0) + 3 * COALESCE(wb.n, 0) + 0.05 * posts.views DESC, posts.created_at DESC").
@@ -135,13 +135,11 @@ func (h *StoryHandler) Weekly(c *gin.Context) {
 		"PrevLabel":   fmt.Sprintf("第 %d 周", isoWeekNum(prev)),
 		"Description": fmt.Sprintf("竹林%s（%s – %s）最受欢迎的讨论，按竹笋、收藏和讨论排序。", page.Label, page.Start.Format("1 月 2 日"), page.End.Format("1 月 2 日")),
 		"FullURL":     utils.SiteURL() + "/top/" + page.Slug,
+		"NoIndex":     true,
 	}
 	if !next.After(lastCompleteWeek(now)) {
 		data["NextWeek"] = weekSlug(next)
 		data["NextLabel"] = fmt.Sprintf("第 %d 周", isoWeekNum(next))
-	}
-	if len(page.Posts) == 0 {
-		data["NoIndex"] = true // 空榜单不收录
 	}
 	Render(c, http.StatusOK, "story/weekly.html", data)
 }
@@ -199,7 +197,7 @@ func archiveMonths() []monthCount {
 		return monthCache.months
 	}
 	var rows []monthCount
-	db.DB.Model(&models.Post{}).Select("to_char(created_at, 'YYYY-MM') AS month, COUNT(*) AS count").
+	db.DB.Model(&models.Post{}).Scopes(visiblePosts).Select("to_char(created_at, 'YYYY-MM') AS month, COUNT(*) AS count").
 		Group("month").Order("month DESC").Scan(&rows)
 	monthCache.months, monthCache.expires = rows, time.Now().Add(30*time.Minute)
 	return rows
@@ -244,6 +242,7 @@ func (h *StoryHandler) Archive(c *gin.Context) {
 		"PagePath":    "/archive/" + month,
 		"Description": fmt.Sprintf("竹林 %s发布的帖子，共 %d 篇，按发布时间排列。", label, total),
 		"FullURL":     pageURL("/archive/"+month, page),
+		"NoIndex":     true,
 	})
 }
 

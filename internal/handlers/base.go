@@ -39,7 +39,15 @@ func Render(c *gin.Context, code int, name string, obj gin.H) {
 	// Inject Site URL from environment variable
 	obj["SiteURL"] = utils.SiteURL()
 
+	// 详情页必须回源计数，其他页面的侧栏也可能包含刚下架的帖子。
+	preventSharedCaching(c)
+
 	c.HTML(code, name, obj)
+}
+
+func preventSharedCaching(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
+	c.Header("Netlify-CDN-Cache-Control", "private, no-store")
 }
 
 // defaultTitle 没有单独指定标题的页面（登录注册、错误页等）用的标题，显示在浏览器标签上

@@ -11,7 +11,7 @@
       <time datetime="{{ .CreatedAt.Format "2006-01-02T15:04:05Z07:00" }}">{{ timeAgo .CreatedAt }}</time>
       <span class="num">{{ .Views }} 阅读</span>
       <a href="/p/{{ .Pid }}#comments">{{ if .CommentCount }}{{ .CommentCount }} 条讨论{{ else }}讨论{{ end }}</a>
-      <a class="node" href="/t/{{ .Node.Name }}">{{ .Node.Name }}</a>
+      <a class="node" href="/t/{{ pathEscape .Node.Name }}">{{ .Node.Name }}</a>
     </div>
   </div>
 </li>

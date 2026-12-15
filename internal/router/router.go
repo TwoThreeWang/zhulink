@@ -43,6 +43,9 @@ func RegisterRoutes(r *gin.Engine) {
 		r.GET("/"+key+".txt", seoHandler.IndexNowKeyFile)
 	}
 
+	// SEO 路由与登录态无关，避免读取用户、续期会话或写入 Cookie。
+	r.Use(middleware.LoadUser())
+
 	// 公共路由 (Public Routes)
 	r.GET("/", storyHandler.ListTop)                                             // 首页 - 热门文章
 	r.GET("/new", storyHandler.ListNew)                                          // 最新文章

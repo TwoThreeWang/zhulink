@@ -1,68 +1,77 @@
 package utils
 
 import (
-	"log"
 	"sync"
 	"time"
 
-	lru "github.com/hashicorp/golang-lru/v2"
+	"github.com/hashicorp/golang-lru/v2/simplelru"
 )
 
-// CacheItem 包装缓存数据和过期时间
-type CacheItem struct {
-	Data      interface{}
-	ExpiresAt time.Time
+type cacheItem[T any] struct {
+	data    T
+	expires time.Time
 }
 
-// GlobalCache 全局本地缓存封装
-type GlobalCache struct {
-	lruCache *lru.Cache[string, CacheItem]
+// Cache 按条数限制的本地缓存。版本只用于防止失效前发起的慢查询回填旧结果。
+type Cache[T any] struct {
+	mu      sync.Mutex
+	items   *simplelru.LRU[string, cacheItem[T]]
+	version uint64
+	ttl     time.Duration
 }
 
-var (
-	cacheInstance *GlobalCache
-	cacheOnce     sync.Once
-)
-
-// GetCache 获取单例缓存实例
-func GetCache() *GlobalCache {
-	cacheOnce.Do(func() {
-		l, err := lru.New[string, CacheItem](500)
-		if err != nil {
-			log.Fatalf("Failed to create LRU cache: %v", err)
-		}
-		cacheInstance = &GlobalCache{
-			lruCache: l,
-		}
-	})
-	return cacheInstance
-}
-
-// Set 设置缓存，TTL 为过期时间
-func (c *GlobalCache) Set(key string, data interface{}, ttl time.Duration) {
-	c.lruCache.Add(key, CacheItem{
-		Data:      data,
-		ExpiresAt: time.Now().Add(ttl),
-	})
-}
-
-// Get 获取缓存，若不存在或已过期则返回 nil
-func (c *GlobalCache) Get(key string) interface{} {
-	val, ok := c.lruCache.Get(key)
-	if !ok {
-		return nil
+func NewCache[T any](capacity int, ttl time.Duration) *Cache[T] {
+	items, err := simplelru.NewLRU[string, cacheItem[T]](capacity, nil)
+	if err != nil {
+		panic(err)
 	}
-
-	// 检查过期
-	if time.Now().After(val.ExpiresAt) {
-		c.lruCache.Remove(key)
-		return nil
-	}
-
-	return val.Data
+	return &Cache[T]{items: items, ttl: ttl}
 }
 
-// Delete 删除指定缓存
-func (c *GlobalCache) Delete(key string) {
-	c.lruCache.Remove(key)
+func (c *Cache[T]) Get(key string) (T, bool, uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	item, ok := c.items.Get(key)
+	if ok && time.Now().Before(item.expires) {
+		return item.data, true, c.version
+	}
+	if ok {
+		c.items.Remove(key)
+	}
+	var zero T
+	return zero, false, c.version
+}
+
+func (c *Cache[T]) SetIfCurrent(key string, data T, version uint64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.version == version {
+		c.items.Add(key, cacheItem[T]{data: data, expires: time.Now().Add(c.ttl)})
+	}
+}
+
+func (c *Cache[T]) Delete(key string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.version++
+	c.items.Remove(key)
+}
+
+func (c *Cache[T]) DeleteMatching(matches func(string, T) bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.version++
+	for _, key := range c.items.Keys() {
+		item, _ := c.items.Peek(key)
+		if matches(key, item.data) {
+			c.items.Remove(key)
+		}
+	}
+}
+
+func (c *Cache[T]) Purge() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.version++
+	c.items.Purge()
 }

@@ -23,7 +23,7 @@
   </section>{{ end }}{{ end }}
 
 {{/* 参数是当前节点名，用来高亮 */}}
-{{ define "rail_nodes" }}{{ $active := . }}<section><h2>节点</h2><div class="nodes">{{ range allNodes }}<a href="/t/{{ .Name }}"{{ if eq .Name $active }} aria-current="page"{{ end }} title="{{ .Description }}">{{ .Name }}</a>{{ end }}</div></section>{{ end }}
+{{ define "rail_nodes" }}{{ $active := . }}<section><h2>节点</h2><div class="nodes">{{ range allNodes }}<a href="/t/{{ pathEscape .Name }}"{{ if eq .Name $active }} aria-current="page"{{ end }} title="{{ .Description }}">{{ .Name }}</a>{{ end }}</div></section>{{ end }}
 
 {{/* 侧栏广告限定矩形尺寸，免得窄栏里出 300×600 竖幅，把随页面固定的这一块撑出屏幕 */}}
 {{ define "rail_ad" }}{{ template "ad_unit" dict "H" 250 "Class" "ad-rail" "Format" "rectangle" }}{{ end }}

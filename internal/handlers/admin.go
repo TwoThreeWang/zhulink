@@ -87,7 +87,7 @@ func (h *AdminHandler) MoveNode(c *gin.Context) {
 		c.Status(http.StatusInternalServerError)
 		return
 	}
-	invalidatePostCache(pid)
+	invalidatePublishedPost(pid)
 
 	c.Header("HX-Refresh", "true")
 	c.Status(http.StatusOK)
@@ -181,6 +181,10 @@ func (h *AdminHandler) AdminDeletePost(c *gin.Context) {
 		return
 	}
 
+	if !deletePost(c, &post) {
+		return
+	}
+
 	// 1. 扣除原作者积分 (-10分)
 	services.AddPointsAsync(post.UserID, services.PointsPostDeleted, "文章被管理员删除")
 
@@ -191,10 +195,6 @@ func (h *AdminHandler) AdminDeletePost(c *gin.Context) {
 		Reason: "很抱歉，您的文章《" + html.EscapeString(post.Title) + "》因违规已被管理员删除。如有疑问请联系管理。",
 	}
 	db.DB.Create(&notification)
-
-	// 3. 彻底删除帖子
-	db.DB.Unscoped().Delete(&post)
-	invalidatePostCache(post.Pid)
 
 	c.Header("HX-Redirect", "/")
 	c.Status(http.StatusOK)
@@ -248,6 +248,7 @@ func (h *AdminHandler) RestoreAIBlockedPost(c *gin.Context) {
 		return
 	}
 
+	invalidatePublishedPost(post.Pid)
 	var user models.User
 	if err := db.DB.First(&user, post.UserID).Error; err == nil && user.Status == 1 {
 		db.DB.Model(&models.User{}).Where("id = ?", post.UserID).Updates(map[string]interface{}{
@@ -262,8 +263,6 @@ func (h *AdminHandler) RestoreAIBlockedPost(c *gin.Context) {
 		Reason: "您的文章《" + html.EscapeString(post.Title) + "》经管理员复核后已恢复，账号禁言状态也已解除。<br><a href=\"/p/" + post.Pid + "\" class=\"text-moss font-medium hover:underline tracking-tight\">查看文章</a>",
 	}
 	db.DB.Create(&notification)
-
-	invalidatePostCache(post.Pid)
 
 	c.Redirect(http.StatusFound, "/p/"+post.Pid)
 }

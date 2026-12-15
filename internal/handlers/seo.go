@@ -1,8 +1,11 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"html"
+	"log"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -14,12 +17,58 @@ import (
 	"zhulink/internal/utils"
 
 	"github.com/gin-gonic/gin"
+	"golang.org/x/sync/singleflight"
 	"gorm.io/gorm"
 )
 
 type SEOHandler struct{}
 
-const sitemapPostPageSize = 45000
+const (
+	sitemapPostPageSize = 45000
+	seoCacheTTL         = 5 * time.Minute
+	robotsCacheTTL      = time.Hour
+)
+
+// 大分片单独限制容量，不挤占详情页缓存。失效时直接释放所有旧条目。
+var seoCache = utils.NewCache[string](8, seoCacheTTL)
+var seoBuilds singleflight.Group
+var errMissingShard = errors.New("sitemap shard not found")
+
+func InvalidateSEOCache() {
+	seoCache.Purge()
+}
+
+func cachedXMLResponse(c *gin.Context, siteURL, cacheSuffix, contentType string, build func() (string, error)) {
+	// RSS 与 sitemap 仅在进程内复用，删帖后 CDN 和浏览器必须重新请求。
+	preventSharedCaching(c)
+	key := siteURL + ":" + cacheSuffix
+	body, ok, version := seoCache.Get(key)
+	if !ok {
+		// 同一分片的并发请求只构建一次，失效后的请求不能复用旧查询。
+		value, err, _ := seoBuilds.Do(fmt.Sprintf("%d:%s", version, key), func() (any, error) {
+			if cached, hit, _ := seoCache.Get(key); hit {
+				return cached, nil
+			}
+			xml, err := build()
+			if err == nil {
+				seoCache.SetIfCurrent(key, xml, version)
+			}
+			return xml, err
+		})
+		if errors.Is(err, errMissingShard) {
+			c.String(http.StatusNotFound, "Not Found")
+			return
+		}
+		if err != nil {
+			log.Printf("[SEO] 构建 %s 失败: %v", cacheSuffix, err)
+			c.String(http.StatusServiceUnavailable, "Service Unavailable")
+			return
+		}
+		body = value.(string)
+	}
+	c.Header("Content-Type", contentType)
+	c.String(http.StatusOK, body)
+}
 
 func NewSEOHandler() *SEOHandler {
 	return &SEOHandler{}
@@ -50,16 +99,17 @@ Sitemap: %s/sitemap.xml
 `, siteURL)
 
 	c.Header("Content-Type", "text/plain; charset=utf-8")
+	if len(c.Writer.Header().Values("Set-Cookie")) > 0 {
+		preventSharedCaching(c)
+	} else {
+		control := fmt.Sprintf("public, max-age=%d", int(robotsCacheTTL/time.Second))
+		c.Header("Cache-Control", control)
+		c.Header("Netlify-CDN-Cache-Control", control)
+	}
 	c.String(http.StatusOK, content)
 }
 
-// SitemapIndex 动态生成 sitemap index。
-func (h *SEOHandler) SitemapIndex(c *gin.Context) {
-	siteURL := utils.SiteURL()
-	now := time.Now().Format("2006-01-02")
-
-	var postCount int64
-	indexablePostsQuery().Count(&postCount)
+func buildSitemapIndexXML(siteURL, today string, postCount int64) string {
 	postPages := int((postCount + sitemapPostPageSize - 1) / sitemapPostPageSize)
 
 	var xml strings.Builder
@@ -70,27 +120,33 @@ func (h *SEOHandler) SitemapIndex(c *gin.Context) {
     <loc>%s/sitemap-static.xml</loc>
     <lastmod>%s</lastmod>
   </sitemap>
-`, siteURL, now))
+`, siteURL, today))
 
 	for page := 1; page <= postPages; page++ {
 		xml.WriteString(fmt.Sprintf(`  <sitemap>
     <loc>%s/sitemap-posts/%d.xml</loc>
     <lastmod>%s</lastmod>
   </sitemap>
-`, siteURL, page, now))
+`, siteURL, page, today))
 	}
 
 	xml.WriteString(`</sitemapindex>`)
-
-	c.Header("Content-Type", "application/xml; charset=utf-8")
-	c.String(http.StatusOK, xml.String())
+	return xml.String()
 }
 
-// SitemapStaticXML 生成公共静态页和节点页 sitemap。
-func (h *SEOHandler) SitemapStaticXML(c *gin.Context) {
+// SitemapIndex 动态生成 sitemap index。
+func (h *SEOHandler) SitemapIndex(c *gin.Context) {
 	siteURL := utils.SiteURL()
-	now := time.Now().Format("2006-01-02")
+	cachedXMLResponse(c, siteURL, "sitemap:index", "application/xml; charset=utf-8", func() (string, error) {
+		var postCount int64
+		if err := indexablePostsQuery().Count(&postCount).Error; err != nil {
+			return "", err
+		}
+		return buildSitemapIndexXML(siteURL, time.Now().Format("2006-01-02"), postCount), nil
+	})
+}
 
+func buildSitemapStaticXML(siteURL, today string, nodes []models.Node, nodeLastmodMap map[uint]string) string {
 	var xml strings.Builder
 	xml.WriteString(`<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
@@ -102,7 +158,7 @@ func (h *SEOHandler) SitemapStaticXML(c *gin.Context) {
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
   </url>
-`, siteURL, now))
+`, siteURL, today))
 
 	xml.WriteString(fmt.Sprintf(`  <url>
     <loc>%s/new</loc>
@@ -110,7 +166,7 @@ func (h *SEOHandler) SitemapStaticXML(c *gin.Context) {
     <changefreq>hourly</changefreq>
     <priority>0.9</priority>
   </url>
-`, siteURL, now))
+`, siteURL, today))
 
 	xml.WriteString(fmt.Sprintf(`  <url>
     <loc>%s/nodes</loc>
@@ -118,24 +174,7 @@ func (h *SEOHandler) SitemapStaticXML(c *gin.Context) {
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
   </url>
-`, siteURL, now))
-
-	nodes := allNodes()
-
-	// 一次性查询每个节点的最新文章更新时间，避免 N+1
-	type nodeLatest struct {
-		NodeID  uint
-		Lastmod time.Time
-	}
-	var nodeLatestRows []nodeLatest
-	indexablePostsQuery().
-		Select("node_id, MAX(updated_at) AS lastmod").
-		Group("node_id").
-		Scan(&nodeLatestRows)
-	nodeLastmodMap := make(map[uint]string, len(nodeLatestRows))
-	for _, r := range nodeLatestRows {
-		nodeLastmodMap[r.NodeID] = r.Lastmod.Format("2006-01-02")
-	}
+`, siteURL, today))
 
 	for _, node := range nodes {
 		nodeLastmod, ok := nodeLastmodMap[node.ID]
@@ -149,7 +188,7 @@ func (h *SEOHandler) SitemapStaticXML(c *gin.Context) {
     <changefreq>daily</changefreq>
     <priority>0.7</priority>
   </url>
-`, siteURL, url.PathEscape(node.Name), nodeLastmod))
+`, siteURL, escapeXML(url.PathEscape(node.Name)), nodeLastmod))
 	}
 
 	// 关于、隐私政策
@@ -162,58 +201,42 @@ func (h *SEOHandler) SitemapStaticXML(c *gin.Context) {
 `, siteURL, p))
 	}
 
-	// 按月归档：每月一个固定地址，是老帖子最稳定的入口
-	for _, m := range archiveMonths() {
-		xml.WriteString(fmt.Sprintf(`  <url>
-    <loc>%s/archive/%s</loc>
-    <changefreq>monthly</changefreq>
-    <priority>0.5</priority>
-  </url>
-`, siteURL, m.Month))
-	}
-
-	// 最近半年的周榜：生成后不再变化
-	week := lastCompleteWeek(time.Now())
-	for i := 0; i < 26; i++ {
-		xml.WriteString(fmt.Sprintf(`  <url>
-    <loc>%s/top/%s</loc>
-    <lastmod>%s</lastmod>
-    <changefreq>yearly</changefreq>
-    <priority>0.5</priority>
-  </url>
-`, siteURL, weekSlug(week), week.AddDate(0, 0, 7).Format("2006-01-02")))
-		week = week.AddDate(0, 0, -7)
-	}
-
 	xml.WriteString(`</urlset>`)
-
-	c.Header("Content-Type", "application/xml; charset=utf-8")
-	c.String(http.StatusOK, xml.String())
+	return xml.String()
 }
 
-// SitemapPostsXML 生成可索引帖子 sitemap 分片。
-func (h *SEOHandler) SitemapPostsXML(c *gin.Context) {
+// SitemapStaticXML 生成公共静态页和活跃节点页 sitemap（归档与周榜仅做导航发现，设 noindex 且不入 sitemap）。
+func (h *SEOHandler) SitemapStaticXML(c *gin.Context) {
 	siteURL := utils.SiteURL()
-	pageStr := strings.TrimSuffix(c.Param("page"), ".xml")
-	page, err := strconv.Atoi(pageStr)
-	if err != nil || page < 1 {
-		c.String(http.StatusNotFound, "Not Found")
-		return
-	}
+	cachedXMLResponse(c, siteURL, "sitemap:static", "application/xml; charset=utf-8", func() (string, error) {
+		// 这里不能使用侧栏的失败回退，首次查询失败时会把空节点列表缓存下来。
+		var nodes []models.Node
+		if err := db.DB.Select("id", "name").Order("id ASC").Find(&nodes).Error; err != nil {
+			return "", err
+		}
 
-	var posts []models.Post
-	indexablePostsQuery().
-		Select("pid", "created_at", "updated_at").
-		Order("created_at DESC").
-		Offset((page - 1) * sitemapPostPageSize).
-		Limit(sitemapPostPageSize).
-		Find(&posts)
+		// 一次性查询每个节点的最新可收录文章更新时间，避免 N+1
+		type nodeLatest struct {
+			NodeID  uint
+			Lastmod time.Time
+		}
+		var nodeLatestRows []nodeLatest
+		if err := indexablePostsQuery().
+			Select("node_id, MAX(updated_at) AS lastmod").
+			Group("node_id").
+			Find(&nodeLatestRows).Error; err != nil {
+			return "", err
+		}
+		nodeLastmodMap := make(map[uint]string, len(nodeLatestRows))
+		for _, r := range nodeLatestRows {
+			nodeLastmodMap[r.NodeID] = r.Lastmod.Format("2006-01-02")
+		}
 
-	if len(posts) == 0 && page > 1 {
-		c.String(http.StatusNotFound, "Not Found")
-		return
-	}
+		return buildSitemapStaticXML(siteURL, time.Now().Format("2006-01-02"), nodes, nodeLastmodMap), nil
+	})
+}
 
+func buildSitemapPostsXML(siteURL string, posts []models.Post, now time.Time) string {
 	var xml strings.Builder
 	xml.WriteString(`<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
@@ -221,7 +244,7 @@ func (h *SEOHandler) SitemapPostsXML(c *gin.Context) {
 
 	for _, post := range posts {
 		lastmod := post.UpdatedAt.Format("2006-01-02")
-		daysSinceCreated := time.Since(post.CreatedAt).Hours() / 24
+		daysSinceCreated := now.Sub(post.CreatedAt).Hours() / 24
 		priority := 0.6
 		changefreq := "weekly"
 
@@ -243,27 +266,61 @@ func (h *SEOHandler) SitemapPostsXML(c *gin.Context) {
 	}
 
 	xml.WriteString(`</urlset>`)
+	return xml.String()
+}
 
-	c.Header("Content-Type", "application/xml; charset=utf-8")
-	c.String(http.StatusOK, xml.String())
+// SitemapPostsXML 生成可索引帖子 sitemap 分片。
+func (h *SEOHandler) SitemapPostsXML(c *gin.Context) {
+	siteURL := utils.SiteURL()
+	pageStr := strings.TrimSuffix(c.Param("page"), ".xml")
+	page, err := strconv.Atoi(pageStr)
+	if err != nil || page < 1 || page-1 > math.MaxInt/sitemapPostPageSize {
+		preventSharedCaching(c)
+		c.String(http.StatusNotFound, "Not Found")
+		return
+	}
+
+	cachedXMLResponse(c, siteURL, fmt.Sprintf("sitemap:posts:%d", page), "application/xml; charset=utf-8", func() (string, error) {
+		var posts []models.Post
+		if err := indexablePostsQuery().
+			Select("pid", "created_at", "updated_at").
+			Order("created_at DESC, id DESC").
+			Offset((page - 1) * sitemapPostPageSize).
+			Limit(sitemapPostPageSize).
+			Find(&posts).Error; err != nil {
+			return "", err
+		}
+		if len(posts) == 0 && page > 1 {
+			return "", errMissingShard
+		}
+		return buildSitemapPostsXML(siteURL, posts, time.Now()), nil
+	})
+}
+
+// 拦截标记可能先于软删除写入，旧数据的 NULL 状态仍可展示。
+func visiblePosts(d *gorm.DB) *gorm.DB {
+	return d.Where("posts.index_status IS DISTINCT FROM ?", models.PostIndexStatusBlocked)
+}
+
+// indexablePostsScope 只保留可被搜索引擎收录的帖子（noindex 和 blocked 除外）
+func indexablePostsScope(d *gorm.DB) *gorm.DB {
+	return d.Where("index_status = ? OR index_status = '' OR index_status IS NULL", models.PostIndexStatusIndexable)
 }
 
 func indexablePostsQuery() *gorm.DB {
-	return db.DB.Model(&models.Post{}).
-		Where("index_status = ? OR index_status = '' OR index_status IS NULL", models.PostIndexStatusIndexable)
+	return db.DB.Model(&models.Post{}).Scopes(indexablePostsScope)
 }
 
-// RSSFeed 生成RSS 2.0 feed
-func (h *SEOHandler) RSSFeed(c *gin.Context) {
-	siteURL := utils.SiteURL()
-	now := time.Now()
+func hasIndexablePost(filter models.Post) (bool, error) {
+	var exists bool
+	query := indexablePostsQuery().Select("1").Where(&filter)
+	err := db.DB.Raw("SELECT EXISTS (?)", query).Scan(&exists).Error
+	return exists, err
+}
 
-	// 查询最新20篇文章
-	var posts []models.Post
-	db.DB.Omit("vector_text", "embedding").Preload("User").Preload("Node").Order("created_at DESC").Limit(20).Find(&posts)
-
-	// 构建RSS XML
-	rss := `<?xml version="1.0" encoding="UTF-8"?>
+func buildRSSFeedXML(siteURL string, posts []models.Post, now time.Time) string {
+	var rss strings.Builder
+	rss.WriteString(`<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
     <title>ZhuLink 竹林</title>
@@ -272,40 +329,42 @@ func (h *SEOHandler) RSSFeed(c *gin.Context) {
     <language>zh-CN</language>
     <lastBuildDate>` + now.Format(time.RFC1123Z) + `</lastBuildDate>
     <atom:link href="` + siteURL + `/feed.xml" rel="self" type="application/rss+xml"/>
-`
+`)
 
-	// 添加文章项
 	for _, post := range posts {
-		// 构建文章链接
 		link := fmt.Sprintf("%s/p/%s", siteURL, post.Pid)
-
 		// 用净化过的渲染结果，不能直接输出用户原文：原文里的 "]]>" 能跳出 CDATA 注入任意 XML
 		content := rssItemContent(post.Content, siteURL)
-		// 添加查看更多链接
 		content += fmt.Sprintf(`<p><br><a href="%s">评论也是内容的一部分，点击查看完整内容与讨论 →</a></p>`, link)
 
-		title := escapeXML(post.Title)
-		author := escapeXML(post.User.Username)
-
-		// 添加item（使用CDATA包装HTML内容）
-		rss += `    <item>
-      <title>` + title + `</title>
+		rss.WriteString(`    <item>
+      <title>` + escapeXML(post.Title) + `</title>
       <link>` + link + `</link>
       <description><![CDATA[` + cdataSafe(content) + `]]></description>
-      <author>` + author + `</author>
+      <author>` + escapeXML(post.User.Username) + `</author>
       <category>` + escapeXML(post.Node.Name) + `</category>
       <pubDate>` + post.CreatedAt.Format(time.RFC1123Z) + `</pubDate>
       <guid isPermaLink="true">` + link + `</guid>
     </item>
-`
+`)
 	}
 
-	// 结束RSS
-	rss += `  </channel>
-</rss>`
+	rss.WriteString(`  </channel>
+</rss>`)
+	return rss.String()
+}
 
-	c.Header("Content-Type", "application/rss+xml; charset=utf-8")
-	c.String(http.StatusOK, rss)
+// RSS 保留可公开阅读的 noindex 帖子，排除被拦截和软删除的帖子。
+func (h *SEOHandler) RSSFeed(c *gin.Context) {
+	siteURL := utils.SiteURL()
+	cachedXMLResponse(c, siteURL, "rss:feed", "application/rss+xml; charset=utf-8", func() (string, error) {
+		var posts []models.Post
+		if err := db.DB.Scopes(visiblePosts).Omit("vector_text", "embedding").Preload("User").Preload("Node").
+			Order("created_at DESC, id DESC").Limit(20).Find(&posts).Error; err != nil {
+			return "", err
+		}
+		return buildRSSFeedXML(siteURL, posts, time.Now()), nil
+	})
 }
 
 // escapeXML 转义XML特殊字符，并去掉 XML 不允许出现的控制字符
