@@ -17,7 +17,9 @@ services:
       - "${APP_BIND:-127.0.0.1}:32919:32919"
     # 如果数据库在同一 Docker 网络中,取消下面的注释并配置网络
     networks:
-      - postgres_default
+      postgres_default:
+      edge_net:
+        ipv4_address: 172.28.0.14
     healthcheck:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:32919/"]
       interval: 30s
@@ -28,4 +30,6 @@ services:
 # 如果数据库在同一 Docker 网络中,取消下面的注释
 networks:
   postgres_default:
+    external: true
+  edge_net:
     external: true

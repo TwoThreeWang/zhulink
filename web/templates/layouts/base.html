@@ -19,9 +19,26 @@
     <script type="speculationrules">{"prerender":[{"source":"document","where":{"and":[{"href_matches":"/*"},{"not":{"href_matches":"/logout"}},{"not":{"href_matches":"/auth/*"}},{"not":{"href_matches":"/dashboard/settings/bind-google"}},{"not":{"selector_matches":"[data-no-prerender]"}}]},"eagerness":"moderate"}]}</script>
     {{ block "head" . }}{{ end }}
     <script defer src="{{ asset "js/app.js" }}"></script>
-    <!-- Google tag (gtag.js) -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-S5DS6NFBR1"></script>
-    <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config','G-S5DS6NFBR1');</script>
+    <!-- 放在 </head> 之前：白天走 CF 自动注入时跳过，晚上切灰云直连美西时自动接管 -->
+    <script>
+      (function () {
+        var gaId = 'G-S5DS6NFBR1';
+        // 检测 Cloudflare 是否已在 <head> 顶部自动注入了第一方网关脚本
+        var exists = document.querySelector('script[src*="/mg/gtag/js"]') || window.google_tag_manager;
+        if (!exists) {
+          var s = document.createElement('script');
+          s.async = true;
+          s.src = '/mg/gtag/js?id=' + gaId;
+          document.head.appendChild(s);
+
+          window.dataLayer = window.dataLayer || [];
+          window.gtag = window.gtag || function () { dataLayer.push(arguments); };
+          gtag('js', new Date());
+          gtag('config', gaId);
+        }
+      })();
+    </script>
+
 </head>
 
 <!-- 设计理念: 白纸墨字, 点翠成林 -->
