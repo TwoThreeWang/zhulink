@@ -439,6 +439,10 @@ func (h *UserHandler) UpdateSettings(c *gin.Context) {
 			fail(http.StatusBadRequest, "邮箱格式不正确")
 			return
 		}
+		if err := services.CheckNewEmailDomain(email); err != nil {
+			fail(http.StatusBadRequest, err.Error())
+			return
+		}
 		if !services.EmailDomainAcceptsMail(email) {
 			fail(http.StatusBadRequest, services.ErrEmailDomain.Error())
 			return

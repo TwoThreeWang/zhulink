@@ -67,3 +67,23 @@ func TestEmailDomainCache(t *testing.T) {
 		t.Fatalf("临时故障不应缓存，got %d 次查询", *calls)
 	}
 }
+
+func TestCheckNewEmailDomain(t *testing.T) {
+	for _, tc := range []struct {
+		config, email string
+		allowed       bool
+	}{
+		{"", "a@QQ.COM", true},
+		{"", "a@foo.qq.com", false},
+		{"", "a@fakeqq.com", false},
+		{"", "a@company.cn", false},
+		{" Gmail.com, company.cn ", "a@company.cn", true},
+		{"company.cn", "a@gmail.com", false},
+		{",", "a@qq.com", false},
+	} {
+		t.Setenv("EMAIL_ALLOWED_DOMAINS", tc.config)
+		if err := CheckNewEmailDomain(tc.email); (err == nil) != tc.allowed {
+			t.Errorf("config=%q email=%q error=%v", tc.config, tc.email, err)
+		}
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"log"
 	"net"
 	"net/mail"
+	"os"
 	"strings"
 	"time"
 
@@ -32,6 +33,32 @@ func ValidEmailAddress(email string) bool {
 	}
 	addr, err := mail.ParseAddress(email)
 	return err == nil && addr.Name == "" && addr.Address == email
+}
+
+const defaultEmailDomains = "qq.com,163.com,126.com,139.com,gmail.com,outlook.com,hotmail.com,icloud.com,yahoo.com"
+
+// CheckNewEmailDomain 仅用于邮箱注册和换绑，精确匹配完整域名。
+func CheckNewEmailDomain(email string) error {
+	configured := os.Getenv("EMAIL_ALLOWED_DOMAINS")
+	if strings.TrimSpace(configured) == "" {
+		configured = defaultEmailDomains
+	}
+	_, domain, ok := strings.Cut(email, "@")
+	var allowed []string
+	for _, entry := range strings.Split(configured, ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		if ok && strings.EqualFold(domain, entry) {
+			return nil
+		}
+		allowed = append(allowed, entry)
+	}
+	if len(allowed) == 0 {
+		return errors.New("暂时无法使用邮箱注册或更换邮箱，请联系管理员")
+	}
+	return errors.New("请使用以下域名的邮箱：" + strings.Join(allowed, "、"))
 }
 
 // EmailDomainAcceptsMail 检查邮箱域名能不能收信：DNS 里必须有 MX 记录。
