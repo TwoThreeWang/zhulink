@@ -394,10 +394,11 @@ func (h *AuthHandler) ShowForgotPassword(c *gin.Context) {
 	h.renderForgotPassword(c, http.StatusOK, "", "")
 }
 
-// 同一邮箱每分钟 1 封、每天 5 封重置邮件
+// 同一邮箱每分钟 1 封、每天 5 封；同一 IP 每天最多 10 封重置邮件
 var (
 	resetMailMinuteLimiter = middleware.NewLimiter(1, time.Minute)
 	resetMailDayLimiter    = middleware.NewLimiter(5, 24*time.Hour)
+	resetMailPerIP         = middleware.NewLimiter(10, 24*time.Hour)
 )
 
 func (h *AuthHandler) ForgotPassword(c *gin.Context) {
@@ -408,10 +409,14 @@ func (h *AuthHandler) ForgotPassword(c *gin.Context) {
 		return
 	}
 
-	// 按邮箱冷却，防止换 IP 轰炸同一个邮箱；在查库之前判断，不暴露邮箱是否存在
+	// 按邮箱和 IP 限流，防止轰炸同一个邮箱或换邮箱批量触发；在查库之前判断，不暴露邮箱是否存在
 	emailKey := normalizeEmail(email)
 	if !resetMailMinuteLimiter.Allow(emailKey) || !resetMailDayLimiter.Allow(emailKey) {
 		h.renderForgotPassword(c, http.StatusTooManyRequests, "该邮箱请求过于频繁，请稍后再试", email)
+		return
+	}
+	if !resetMailPerIP.Allow(c.ClientIP()) {
+		h.renderForgotPassword(c, http.StatusTooManyRequests, "请求过于频繁，请明天再试", email)
 		return
 	}
 
