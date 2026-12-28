@@ -38,9 +38,8 @@ func Init() {
 		log.Printf("Failed to get underlying sql.DB: %v", err)
 	} else {
 		// 单实例 20 个连接足够；上限留给 Postgres 的其他客户端（默认 max_connections=100）。
-		// 空闲连接数和上限一致，流量突增时不用反复新建连接
 		sqlDB.SetMaxOpenConns(20)
-		sqlDB.SetMaxIdleConns(20)
+		sqlDB.SetMaxIdleConns(3)
 		sqlDB.SetConnMaxIdleTime(10 * time.Minute)
 		sqlDB.SetConnMaxLifetime(time.Hour)
 	}
