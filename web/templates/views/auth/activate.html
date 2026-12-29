@@ -12,6 +12,6 @@
     <div class="field"><label for="code">激活码</label><input class="input otp" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" required autofocus></div>
     <button class="btn btn-primary" type="submit">激活</button>
   </form>
-  <p class="auth-foot"><a href="/signup">换一个邮箱注册</a></p>
+  {{ if .AllowEmailSignup }}<p class="auth-foot"><a href="/signup">换一个邮箱注册</a></p>{{ end }}
 </div></main></div>
 {{ end }}

@@ -38,6 +38,9 @@ func Render(c *gin.Context, code int, name string, obj gin.H) {
 
 	// Inject Site URL from environment variable
 	obj["SiteURL"] = utils.SiteURL()
+	if _, ok := obj["AllowEmailSignup"]; !ok {
+		obj["AllowEmailSignup"] = utils.AllowEmailSignup()
+	}
 
 	// 详情页必须回源计数，其他页面的侧栏也可能包含刚下架的帖子。
 	preventSharedCaching(c)

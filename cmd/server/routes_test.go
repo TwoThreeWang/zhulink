@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"zhulink/internal/middleware"
@@ -126,5 +128,71 @@ func TestSEOBypassesLoadUser(t *testing.T) {
 		if path == "/robots.txt" && w.Header().Get("Cache-Control") != "public, max-age=3600" {
 			t.Error("robots.txt 未保留公共缓存")
 		}
+	}
+}
+
+func TestAllowEmailSignup(t *testing.T) {
+	r := newTestEngine()
+
+	// 未配置时默认开启邮箱注册
+	old, existed := os.LookupEnv("ALLOW_EMAIL_SIGNUP")
+	if err := os.Unsetenv("ALLOW_EMAIL_SIGNUP"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if existed {
+			_ = os.Setenv("ALLOW_EMAIL_SIGNUP", old)
+		} else {
+			_ = os.Unsetenv("ALLOW_EMAIL_SIGNUP")
+		}
+	})
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/signup", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET /signup (unset) = %d, want 200", w.Code)
+	}
+	body := w.Body.String()
+	if !strings.Contains(body, `action="/signup"`) || !strings.Contains(body, "/auth/google") || !strings.Contains(body, "pow.js") {
+		t.Errorf("未配置 ALLOW_EMAIL_SIGNUP 时应同时显示 Google 与邮箱注册表单")
+	}
+
+	// 关闭后：GET /signup 只保留 Google 注册按钮
+	t.Setenv("ALLOW_EMAIL_SIGNUP", "false")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/signup", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET /signup (false) = %d, want 200", w.Code)
+	}
+	body = w.Body.String()
+	if !strings.Contains(body, "/auth/google") {
+		t.Errorf("关闭邮箱注册后 /signup 应保留 Google 注册按钮")
+	}
+	if strings.Contains(body, `action="/signup"`) || strings.Contains(body, "或用邮箱") || strings.Contains(body, "pow.js") {
+		t.Errorf("关闭邮箱注册后 /signup 不应渲染邮箱注册表单或 pow.js")
+	}
+
+	// 关闭后：直接 POST /signup 也被拦截
+	form := url.Values{"email": {"test@gmail.com"}, "password": {"123456"}}
+	req := httptest.NewRequest(http.MethodPost, "/signup", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("POST /signup (false) = %d, want 403", w.Code)
+	}
+	body = w.Body.String()
+	if !strings.Contains(body, "当前已关闭邮箱注册") || strings.Contains(body, `action="/signup"`) {
+		t.Errorf("POST /signup (false) 应返回关闭提示且不渲染邮箱表单")
+	}
+
+	// 关闭后：/activate 页不显示“换一个邮箱注册”
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/activate", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET /activate (false) = %d, want 200", w.Code)
+	}
+	if strings.Contains(w.Body.String(), "换一个邮箱注册") {
+		t.Errorf("关闭邮箱注册后 /activate 不应显示“换一个邮箱注册”")
 	}
 }

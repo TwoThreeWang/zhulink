@@ -2,6 +2,7 @@ package utils
 
 import (
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -11,4 +12,17 @@ func SiteURL() string {
 		return u
 	}
 	return "https://zhulink.vip"
+}
+
+// AllowEmailSignup 是否开启邮箱注册：读取 ALLOW_EMAIL_SIGNUP，未配置或无法解析时默认开启
+func AllowEmailSignup() bool {
+	v := strings.TrimSpace(os.Getenv("ALLOW_EMAIL_SIGNUP"))
+	if v == "" {
+		return true
+	}
+	enabled, err := strconv.ParseBool(v)
+	if err != nil {
+		return true
+	}
+	return enabled
 }

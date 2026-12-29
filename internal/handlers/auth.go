@@ -53,13 +53,18 @@ func checkHuman(c *gin.Context, scope string, minBits int) error {
 	return services.GetPowService().Verify(c.PostForm("pow_challenge"), c.PostForm("pow_nonce"), scope, minBits)
 }
 
-// renderRegister 渲染注册页，每次都签发新的 PoW 挑战；出错时保留已填的邮箱
+// renderRegister 渲染注册页，开启邮箱注册时签发新的 PoW 挑战；出错时保留已填的邮箱
 func (h *AuthHandler) renderRegister(c *gin.Context, status int, errMsg, email string) {
-	Render(c, status, "auth/register.html", gin.H{
-		"Error": errMsg,
-		"Email": email,
-		"Pow":   services.GetPowService().Issue("register", registerPowBits()),
-	})
+	allowEmail := utils.AllowEmailSignup()
+	data := gin.H{
+		"Error":            errMsg,
+		"Email":            email,
+		"AllowEmailSignup": allowEmail,
+	}
+	if allowEmail {
+		data["Pow"] = services.GetPowService().Issue("register", registerPowBits())
+	}
+	Render(c, status, "auth/register.html", data)
 }
 
 func (h *AuthHandler) ShowRegister(c *gin.Context) {
@@ -177,6 +182,11 @@ func checkVerifyCode(user *models.User, code string) bool {
 }
 
 func (h *AuthHandler) Register(c *gin.Context) {
+	if !utils.AllowEmailSignup() {
+		h.renderRegister(c, http.StatusForbidden, "当前已关闭邮箱注册，请使用 Google 账号注册", "")
+		return
+	}
+
 	email := normalizeEmail(c.PostForm("email"))
 	password := c.PostForm("password")
 
